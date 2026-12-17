@@ -1,42 +1,28 @@
-import 'dart:math';
-
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:onemorecoin/Objects/NavigationTransitionType.dart';
-import 'package:onemorecoin/components/MyButton.dart';
-import 'package:onemorecoin/model/StorageStage.dart';
-import 'package:onemorecoin/model/WalletModel.dart';
-import 'package:onemorecoin/pages/Transaction/addtransaction/ListWalletPage.dart';
-import 'package:onemorecoin/utils/MyDateUtils.dart';
-import 'package:onemorecoin/utils/Utils.dart';
-import 'package:onemorecoin/widgets/HomeReportWidget.dart';
-import 'package:onemorecoin/widgets/ShowDialogFullScreen.dart';
-import 'package:provider/provider.dart';
-import 'package:onemorecoin/utils/currency_provider.dart';
-import 'package:slide_switcher/slide_switcher.dart';
-import 'package:syncfusion_flutter_charts/charts.dart';
-import 'package:onemorecoin/pages/ChatBot/ChatScreen.dart';
-import 'package:onemorecoin/pages/Reminders/RemindersScreen.dart';
-import 'package:onemorecoin/pages/Notification/NotificationListScreen.dart';
 import 'package:onemorecoin/model/AppNotificationModel.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-
-import '../commons/Constants.dart';
-import '../model/TransactionModel.dart';
-import '../widgets/ShowListWallet.dart';
-import '../widgets/ShowReportForPeriod.dart';
-import 'Report/ReportForPeriod.dart';
-import 'package:onemorecoin/widgets/CustomIcon.dart';
-import 'package:onemorecoin/utils/app_localizations.dart';
-import 'package:onemorecoin/widgets/HomeStatsWidget.dart';
-import 'package:onemorecoin/widgets/QuickAddWidget.dart';
-import 'package:onemorecoin/widgets/MiniDashboardWidget.dart';
-import 'package:onemorecoin/widgets/QuickStatsWidget.dart';
-import 'package:onemorecoin/widgets/FinancialForecastCard.dart';
+import 'package:onemorecoin/model/GroupModel.dart';
+import 'package:onemorecoin/model/StorageStage.dart';
+import 'package:onemorecoin/model/TransactionModel.dart';
+import 'package:onemorecoin/model/WalletModel.dart';
+import 'package:onemorecoin/pages/ChatBot/ChatScreen.dart';
+import 'package:onemorecoin/pages/Gamification/MilestonesScreen.dart';
+import 'package:onemorecoin/pages/Gamification/SavingsIslandScreen.dart';
+import 'package:onemorecoin/pages/Notification/NotificationListScreen.dart';
 import 'package:onemorecoin/pages/Transaction/addtransaction/ReceiptScanScreen.dart';
+import 'package:onemorecoin/services/StreakGamificationService.dart';
+import 'package:onemorecoin/utils/Utils.dart';
+import 'package:onemorecoin/utils/ai_persona_provider.dart';
+import 'package:onemorecoin/utils/app_localizations.dart';
+import 'package:onemorecoin/utils/currency_provider.dart';
+import 'package:onemorecoin/utils/theme_provider.dart';
+import 'package:onemorecoin/widgets/AiMascotWidget.dart';
+import 'package:onemorecoin/widgets/FinancialForecastCard.dart';
+import 'package:provider/provider.dart';
+
+enum HomePeriodScope { day, week, month, year }
 
 class HomeScreen extends StatefulWidget {
-
   const HomeScreen({
     super.key,
     required this.title,
@@ -44,71 +30,223 @@ class HomeScreen extends StatefulWidget {
   });
 
   final String title;
-  final jumpToPage;
+  final dynamic jumpToPage;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMixin {
+class _HomeScreenState extends State<HomeScreen>
+    with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
 
   bool _showAmount = true;
-  bool _showStats = true;
-  final Duration _statsAnimationDuration = Duration.zero;
-  WalletModel _wallet = WalletModel(0, name: null, icon: null, currency: "VND");  int chartType = 0;
-  late List<TransactionModel> transactionNewest;
+  HomePeriodScope _periodScope = HomePeriodScope.month;
+  DateTime _anchorDate = DateTime.now();
+  String _breakdownType = 'expense'; // 'expense' | 'income'
 
-  void _selectWallet(BuildContext context) async {
+  DateTimeRange _currentRange() {
+    final d = _anchorDate;
+    switch (_periodScope) {
+      case HomePeriodScope.day:
+        final start = DateTime(d.year, d.month, d.day);
+        return DateTimeRange(
+          start: start,
+          end: DateTime(d.year, d.month, d.day, 23, 59, 59, 999),
+        );
+      case HomePeriodScope.week:
+        final monday = DateTime(d.year, d.month, d.day)
+            .subtract(Duration(days: d.weekday - 1));
+        final sunday = monday.add(const Duration(
+            days: 6, hours: 23, minutes: 59, seconds: 59));
+        return DateTimeRange(start: monday, end: sunday);
+      case HomePeriodScope.month:
+        final start = DateTime(d.year, d.month, 1);
+        final end = DateTime(d.year, d.month + 1, 0, 23, 59, 59, 999);
+        return DateTimeRange(start: start, end: end);
+      case HomePeriodScope.year:
+        final start = DateTime(d.year, 1, 1);
+        final end = DateTime(d.year, 12, 31, 23, 59, 59, 999);
+        return DateTimeRange(start: start, end: end);
+    }
+  }
 
-    ShowListWalletPage(context, wallet: _wallet).then((value) => {
-
-      if(value != null && value['wallet'] != null){
-        if(value['wallet'].id != _wallet.id){
-          setState(() {
-            _wallet = value['wallet'];
-          })
-        }
+  void _shiftPeriod(int delta) {
+    setState(() {
+      switch (_periodScope) {
+        case HomePeriodScope.day:
+          _anchorDate = _anchorDate.add(Duration(days: delta));
+          break;
+        case HomePeriodScope.week:
+          _anchorDate = _anchorDate.add(Duration(days: 7 * delta));
+          break;
+        case HomePeriodScope.month:
+          _anchorDate =
+              DateTime(_anchorDate.year, _anchorDate.month + delta, 1);
+          break;
+        case HomePeriodScope.year:
+          _anchorDate = DateTime(_anchorDate.year + delta, 1, 1);
+          break;
       }
     });
   }
 
-
-  void _showReportForPeriod(BuildContext context) async {
-    ShowReportForPeriod(context);
-  }
-
-  void _calculate(){
-    transactionNewest = context.watch<TransactionModelProxy>().getNewest(3);
-    double totalAmount = context
-        .watch<WalletModelProxy>()
-        .getAll()
-        .where((w) => w.isReport)
-        .fold(0.0, (previousValue, element) => previousValue + (element.balance ?? 0.0));
-    
-    final selectedWalletProxy = context.watch<TransactionModelProxy>().walletModel;
-    if (selectedWalletProxy.id == 0) {
-      _wallet = selectedWalletProxy;
-      _wallet.balance = totalAmount;
-    } else {
-      _wallet = context.read<WalletModelProxy>().getById(selectedWalletProxy.id);
+  String _scopeLabel() {
+    switch (_periodScope) {
+      case HomePeriodScope.day:
+        return 'Theo ngày';
+      case HomePeriodScope.week:
+        return 'Theo tuần';
+      case HomePeriodScope.month:
+        return 'Theo tháng';
+      case HomePeriodScope.year:
+        return 'Theo năm';
     }
   }
 
-  @override
-  void initState() {
-    super.initState();
-    _loadStatsPreference();
+  String _periodLabel(DateTimeRange range) {
+    switch (_periodScope) {
+      case HomePeriodScope.day:
+        return DateFormat('dd/MM/yyyy').format(range.start);
+      case HomePeriodScope.week:
+        return '${DateFormat('dd/MM').format(range.start)} - ${DateFormat('dd/MM').format(range.end)}';
+      case HomePeriodScope.month:
+        return 'tháng ${range.start.month} năm ${range.start.year}';
+      case HomePeriodScope.year:
+        return 'năm ${range.start.year}';
+    }
   }
 
-  Future<void> _loadStatsPreference() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (mounted) {
-      setState(() {
-        _showStats = prefs.getBool('show_home_stats') ?? true;
-      });
-    }
+  Future<void> _showCreateOrEditWalletModal({WalletModel? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final balCtrl = TextEditingController(
+      text: existing != null
+          ? (existing.balance ?? 0).toStringAsFixed(0)
+          : '',
+    );
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).cardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      builder: (ctx) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            22,
+            20,
+            22,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                existing == null ? 'Tạo ví mới' : 'Chỉnh sửa ví',
+                textAlign: TextAlign.center,
+                style:
+                    const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Tên ví (vd: Chi Tiêu Hàng Ngày, Tiết Kiệm)',
+                  prefixIcon: Icon(Icons.account_balance_wallet_rounded,
+                      color: AppPalette.primary),
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: balCtrl,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: 'Số dư hiện tại',
+                  suffixText: CurrencyProvider.currentCurrency,
+                  prefixIcon: const Icon(Icons.payments_outlined,
+                      color: AppPalette.income),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Row(
+                children: [
+                  if (existing != null &&
+                      context.read<WalletModelProxy>().getAll().length > 1) ...[
+                    OutlinedButton(
+                      onPressed: () async {
+                        final walletProxy = context.read<WalletModelProxy>();
+                        final txProxy = context.read<TransactionModelProxy>();
+                        await walletProxy.delete(existing);
+                        txProxy.walletModel =
+                            WalletModel(0, name: null, currency: 'VND');
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppPalette.expense,
+                        side: const BorderSide(color: AppPalette.expense),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                      child: const Text('Xóa ví'),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: ElevatedButton(
+                      onPressed: () async {
+                        final name = nameCtrl.text.trim();
+                        if (name.isEmpty) return;
+                        final bal = double.tryParse(
+                              balCtrl.text.replaceAll(RegExp(r'[^0-9.-]'), ''),
+                            ) ??
+                            0.0;
+                        final walletProxy = context.read<WalletModelProxy>();
+                        final txProxy = context.read<TransactionModelProxy>();
+
+                        if (existing == null) {
+                          final created = WalletModel(
+                            walletProxy.getId(),
+                            name: name,
+                            icon: 'assets/images/icon_wallet_primary.png',
+                            balance: bal,
+                            currency: CurrencyProvider.currentCurrency,
+                            isReport: true,
+                          );
+                          await walletProxy.add(created);
+                          txProxy.walletModel = created;
+                        } else {
+                          existing.name = name;
+                          existing.balance = bal;
+                          await walletProxy.update(existing);
+                        }
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppPalette.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                      ),
+                      child: const Text(
+                        'Lưu ví',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   @override
@@ -116,611 +254,1035 @@ class _HomeScreenState extends State<HomeScreen> with AutomaticKeepAliveClientMi
     super.build(context);
     context.watch<CurrencyProvider>();
     final s = S.of(context);
-    _calculate();
-    
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final primaryColor = Theme.of(context).primaryColor;
-    
-    final cardGradient = isDark 
-        ? const LinearGradient(
-            colors: [Color(0xFF1E293B), Color(0xFF0F172A)], 
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          )
-        : LinearGradient(
-            colors: [primaryColor.withValues(alpha: 0.15), Theme.of(context).cardColor],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          );
-    
-    final borderColor = isDark ? Colors.blueAccent.withValues(alpha: 0.3) : primaryColor.withValues(alpha: 0.4);
-    final shadowColor = isDark ? Colors.black45 : primaryColor.withValues(alpha: 0.1);
-    final balanceColor = isDark ? Colors.white : primaryColor;
 
-    print("build HomeScreen");
+    final txProxy = context.watch<TransactionModelProxy>();
+    final walletProxy = context.watch<WalletModelProxy>();
+    final groupProxy = context.watch<GroupModelProxy>();
+    final personaProv = context.watch<AiPersonaProvider>();
+    final currentUser = context.watch<StorageStageProxy>().getCurrentUser();
+
+    final wallets = walletProxy.getAll();
+    final totalBalance = wallets
+        .where((w) => w.isReport)
+        .fold<double>(0.0, (sum, w) => sum + (w.balance ?? 0.0));
+    final selectedWalletId = txProxy.walletModel.id;
+
+    final allTransactions = txProxy.getAll();
+    final streakStats =
+        StreakGamificationService.computeFromTransactions(allTransactions);
+
+    final scopedTransactions = selectedWalletId == 0
+        ? allTransactions
+        : txProxy.getTransactionByWalletId(selectedWalletId);
+
+    final range = _currentRange();
+    final startMs = range.start.millisecondsSinceEpoch;
+    final endMs = range.end.millisecondsSinceEpoch;
+
+    double periodIncome = 0;
+    double periodExpense = 0;
+    final periodTxList = <TransactionModel>[];
+
+    for (final t in scopedTransactions) {
+      final ms = t.dateEpochMs;
+      if (ms >= startMs && ms <= endMs) {
+        periodTxList.add(t);
+        final amt = t.amount ?? 0.0;
+        if (t.type == 'income') {
+          periodIncome += amt;
+        } else if (t.type == 'expense') {
+          periodExpense += amt;
+        }
+      }
+    }
+
+    final netChange = periodIncome - periodExpense;
+    final displayName =
+        (currentUser?['name'] ?? currentUser?['username'] ?? 'Bạn').toString();
+
     return Scaffold(
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-        leadingWidth: double.infinity,
-        leading: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
           children: [
-            Expanded(
-                child: Container(
-                  padding: const EdgeInsets.only(left: 10.0),
-                  child: Row(
-                    children: [
-                      Text(_showAmount ? Utils.currencyFormat(_wallet.balance ?? 0) : "******",
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 22.0,
-                          fontWeight: FontWeight.bold,
+            // ── 1. TOP ROW: MILESTONES PILL • SAVINGS ISLAND PILL • BELL (ref_30) ──
+            _buildTopGamificationBar(
+              context: context,
+              streakDays: streakStats.currentStreak,
+              isDark: isDark,
+              s: s,
+            ),
+            const SizedBox(height: 16),
+
+            // ── 2. MOCHI AI MASCOT + DYNAMIC PERSONA SPEECH BUBBLE (ref_30) ──
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                AiMascotWidget(
+                  persona: personaProv.persona,
+                  size: 86,
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const ChatScreen()),
+                    );
+                  },
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: MascotSpeechBubble(
+                    greetingTitle: 'Chào $displayName 👋',
+                    message: personaProv.buildHomeGreetingTip(
+                      periodIncome: periodIncome,
+                      periodExpense: periodExpense,
+                      streakDays: streakStats.currentStreak,
+                    ),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const ChatScreen()),
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+
+            // ── 3. HORIZONTAL WALLET CARDS STRIP + "+ VÍ MỚI" (ref_30) ──
+            _buildHorizontalWalletStrip(
+              wallets: wallets,
+              selectedWalletId: selectedWalletId,
+              totalBalance: totalBalance,
+              txProxy: txProxy,
+              isDark: isDark,
+            ),
+            const SizedBox(height: 16),
+
+            // ── 4. DUAL PERIOD SELECTOR PILLS (ref_30) ──
+            _buildPeriodSelectorsRow(range, isDark),
+            const SizedBox(height: 14),
+
+            // ── 5. HERO NET CHANGE CARD ("Thay đổi ròng" — ref_30) ──
+            _buildNetChangeHeroCard(
+              netChange: netChange,
+              periodExpense: periodExpense,
+              periodIncome: periodIncome,
+              isDark: isDark,
+            ),
+            const SizedBox(height: 18),
+
+            // ── 6. CATEGORY BREAKDOWN TOGGLE PILLS & LIST (ref_30) ──
+            _buildCategoryBreakdownSection(
+              periodTxList: periodTxList,
+              groupProxy: groupProxy,
+              totalExpense: periodExpense,
+              totalIncome: periodIncome,
+              isDark: isDark,
+            ),
+            const SizedBox(height: 20),
+
+            // ── 7. COMPACT ML FORECAST INSIGHT (OLS + EWMA) ──
+            FinancialForecastCard(
+              zeroHorizontalMargin: true,
+              onSetupBudget: () => widget.jumpToPage?.call(2),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopGamificationBar({
+    required BuildContext context,
+    required int streakDays,
+    required bool isDark,
+    required S s,
+  }) {
+    return Row(
+      children: [
+        // Gold Milestones Pill
+        Expanded(
+          child: InkWell(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const MilestonesScreen()),
+              );
+            },
+            borderRadius: BorderRadius.circular(22),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                gradient: isDark
+                    ? null
+                    : const LinearGradient(
+                        colors: [Color(0xFFFFFBEB), Color(0xFFFEF3C7)],
+                      ),
+                color: isDark ? AppPalette.darkCard : null,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: const Color(0xFFF59E0B).withValues(alpha: 0.45),
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text('🏆', style: TextStyle(fontSize: 15)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Những cột mốc • 🔥$streakDays',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: isDark
+                            ? const Color(0xFFFBBF24)
+                            : const Color(0xFFB45309),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+
+        // Aqua Savings Island Pill
+        Expanded(
+          child: InkWell(
+            onTap: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const SavingsIslandScreen()),
+              );
+            },
+            borderRadius: BorderRadius.circular(22),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+              decoration: BoxDecoration(
+                gradient: isDark
+                    ? null
+                    : const LinearGradient(
+                        colors: [Color(0xFFECFAFB), Color(0xFFDDF4F6)],
+                      ),
+                color: isDark ? AppPalette.darkCard : null,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: isDark ? AppPalette.darkBorder : AppPalette.mintBorder,
+                ),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  const Text('🏝️', style: TextStyle(fontSize: 15)),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Đảo tiết kiệm',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: isDark
+                            ? const Color(0xFF6CD1DC)
+                            : AppPalette.primaryDark,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+
+        // Compact Notification Bell
+        Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(
+              decoration: BoxDecoration(
+                color: isDark ? AppPalette.darkCard : Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: isDark ? AppPalette.darkBorder : AppPalette.lightBorder,
+                ),
+              ),
+              child: IconButton(
+                visualDensity: VisualDensity.compact,
+                tooltip: s.get('notifications') ?? 'Thông báo',
+                icon: const Icon(Icons.notifications_none_rounded, size: 20),
+                onPressed: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const NotificationListScreen(),
+                    ),
+                  );
+                },
+              ),
+            ),
+            Consumer<AppNotificationProvider>(
+              builder: (context, provider, _) {
+                if (provider.unreadCount == 0) return const SizedBox.shrink();
+                return Positioned(
+                  right: 2,
+                  top: 2,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 4.5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: AppPalette.expense,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      provider.unreadCount > 99
+                          ? '99+'
+                          : '${provider.unreadCount}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHorizontalWalletStrip({
+    required List<WalletModel> wallets,
+    required int selectedWalletId,
+    required double totalBalance,
+    required TransactionModelProxy txProxy,
+    required bool isDark,
+  }) {
+    return SizedBox(
+      height: 92,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        children: [
+          // Individual Wallets first (matching ref_30 "Chi Tiêu Hàng Ngày")
+          ...wallets.map((w) {
+            final isSelected = selectedWalletId == w.id;
+            return _buildWalletCardItem(
+              title: Utils.translateWalletName(context, w.name),
+              balance: w.balance ?? 0.0,
+              isSelected: isSelected,
+              isDark: isDark,
+              onTap: () => txProxy.walletModel = w,
+              onEdit: () => _showCreateOrEditWalletModal(existing: w),
+            );
+          }),
+
+          // "Tất cả các ví" summary card
+          if (wallets.length > 1)
+            _buildWalletCardItem(
+              title: 'Tất cả các ví',
+              balance: totalBalance,
+              isSelected: selectedWalletId == 0,
+              isDark: isDark,
+              onTap: () => txProxy.walletModel =
+                  WalletModel(0, name: null, currency: 'VND'),
+              onEdit: null,
+            ),
+
+          // "+ Ví mới" card (ref_30)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: InkWell(
+              onTap: () => _showCreateOrEditWalletModal(),
+              borderRadius: BorderRadius.circular(20),
+              child: Container(
+                width: 122,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: BoxDecoration(
+                  color: isDark ? AppPalette.darkCard : Colors.white,
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color:
+                        isDark ? AppPalette.darkBorder : AppPalette.mintBorder,
+                    style: BorderStyle.solid,
+                  ),
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(6),
+                      decoration: const BoxDecoration(
+                        color: AppPalette.primarySoft,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.add_rounded,
+                        size: 20,
+                        color: AppPalette.primaryDark,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Ví mới',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWalletCardItem({
+    required String title,
+    required double balance,
+    required bool isSelected,
+    required bool isDark,
+    required VoidCallback onTap,
+    required VoidCallback? onEdit,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 10),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          width: 205,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: isSelected
+                ? (isDark
+                    ? AppPalette.primary.withValues(alpha: 0.20)
+                    : AppPalette.primarySoft)
+                : (isDark ? AppPalette.darkCard : Colors.white),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isSelected
+                  ? AppPalette.primary
+                  : (isDark ? AppPalette.darkBorder : AppPalette.lightBorder),
+              width: isSelected ? 1.6 : 1.0,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(
+                    Icons.account_balance_wallet_rounded,
+                    size: 16,
+                    color: AppPalette.primaryDark,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (onEdit != null)
+                    GestureDetector(
+                      onTap: onEdit,
+                      child: const Padding(
+                        padding: EdgeInsets.only(left: 4),
+                        child: Icon(
+                          Icons.edit_outlined,
+                          size: 15.5,
+                          color: Colors.grey,
                         ),
                       ),
-                      IconButton(
-                        icon: Icon(_showAmount ? Icons.remove_red_eye : Icons.visibility_off),
-                        color: Theme.of(context).iconTheme.color,
-                        onPressed: () {
-                          // Scaffold.of(context).openDrawer();
-                          setState(() {
-                            _showAmount = !_showAmount;
-                          });
-                        },
+                    ),
+                ],
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        _showAmount ? Utils.currencyFormat(balance) : '•••••••',
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => setState(() => _showAmount = !_showAmount),
+                    child: Icon(
+                      _showAmount
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                      size: 16,
+                      color: Colors.grey.shade500,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPeriodSelectorsRow(DateTimeRange range, bool isDark) {
+    return Row(
+      children: [
+        // Scope dropdown pill (Ngày / Tuần / Tháng / Năm)
+        PopupMenuButton<HomePeriodScope>(
+          onSelected: (scope) {
+            setState(() {
+              _periodScope = scope;
+              _anchorDate = DateTime.now();
+            });
+          },
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: HomePeriodScope.day, child: Text('Theo ngày')),
+            PopupMenuItem(
+                value: HomePeriodScope.week, child: Text('Theo tuần')),
+            PopupMenuItem(
+                value: HomePeriodScope.month, child: Text('Theo tháng')),
+            PopupMenuItem(value: HomePeriodScope.year, child: Text('Theo năm')),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            decoration: BoxDecoration(
+              color: isDark ? AppPalette.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark ? AppPalette.darkBorder : AppPalette.lightBorder,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.calendar_today_rounded,
+                    size: 15, color: AppPalette.primaryDark),
+                const SizedBox(width: 6),
+                Text(
+                  _scopeLabel(),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(Icons.keyboard_arrow_down_rounded, size: 17),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+
+        // Specific Period Navigator Pill (< tháng 11 năm 2026 >)
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              color: isDark ? AppPalette.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isDark ? AppPalette.darkBorder : AppPalette.lightBorder,
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                InkWell(
+                  onTap: () => _shiftPeriod(-1),
+                  borderRadius: BorderRadius.circular(14),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(Icons.chevron_left_rounded, size: 20),
+                  ),
+                ),
+                Flexible(
+                  child: Text(
+                    _periodLabel(range),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                InkWell(
+                  onTap: () => _shiftPeriod(1),
+                  borderRadius: BorderRadius.circular(14),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(Icons.chevron_right_rounded, size: 20),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildNetChangeHeroCard({
+    required double netChange,
+    required double periodExpense,
+    required double periodIncome,
+    required bool isDark,
+  }) {
+    final sign = netChange > 0 ? '+' : '';
+    final netColor = netChange >= 0 ? AppPalette.income : AppPalette.expense;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: isDark
+            ? const LinearGradient(
+                colors: [Color(0xFF172A3A), Color(0xFF162332)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              )
+            : const LinearGradient(
+                colors: [Color(0xFFECFAFB), Color(0xFFDDF4F6)],
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+              ),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: isDark ? AppPalette.darkBorder : AppPalette.mintBorder,
+        ),
+      ),
+      child: Column(
+        children: [
+          Text(
+            'Thay đổi ròng',
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: isDark
+                  ? AppPalette.textSecondaryDark
+                  : AppPalette.textSecondaryLight,
+            ),
+          ),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              _showAmount
+                  ? '$sign${Utils.currencyFormat(netChange)}'
+                  : '••••••••',
+              style: TextStyle(
+                fontSize: 28,
+                fontWeight: FontWeight.w900,
+                color: netColor,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              // Sub-card: Chi phí ▼
+              Expanded(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppPalette.darkBg : Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Text(
+                            'Chi phí',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppPalette.expense,
+                            ),
+                          ),
+                          SizedBox(width: 4),
+                          Icon(Icons.arrow_drop_down_rounded,
+                              color: AppPalette.expense, size: 20),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _showAmount
+                              ? Utils.currencyFormat(periodExpense)
+                              : '••••••',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
-            ),
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                IconButton(
-                  tooltip: s.get('notifications') ?? "Thông báo",
-                  icon: const Icon(Icons.notifications),
-                  color: Theme.of(context).iconTheme.color,
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (_) => const NotificationListScreen())
-                    );
-                  },
-                ),
-                Consumer<AppNotificationProvider>(
-                  builder: (context, provider, child) {
-                    if (provider.unreadCount == 0) return const SizedBox.shrink();
-                    return Positioned(
-                      right: 8,
-                      top: 8,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                        ),
-                        constraints: const BoxConstraints(
-                          minWidth: 16,
-                          minHeight: 16,
-                        ),
-                        child: Text(
-                          '${provider.unreadCount > 99 ? '99+' : provider.unreadCount}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            height: 1,
+              ),
+              const SizedBox(width: 12),
+
+              // Sub-card: Thu nhập ▲
+              Expanded(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: isDark ? AppPalette.darkBg : Colors.white,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Row(
+                        children: [
+                          Text(
+                            'Thu nhập',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: AppPalette.income,
+                            ),
                           ),
-                          textAlign: TextAlign.center,
+                          SizedBox(width: 4),
+                          Icon(Icons.arrow_drop_up_rounded,
+                              color: AppPalette.income, size: 20),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          _showAmount
+                              ? Utils.currencyFormat(periodIncome)
+                              : '••••••',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
-                    );
-                  },
+                    ],
+                  ),
                 ),
-              ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCategoryBreakdownSection({
+    required List<TransactionModel> periodTxList,
+    required GroupModelProxy groupProxy,
+    required double totalExpense,
+    required double totalIncome,
+    required bool isDark,
+  }) {
+    final filtered =
+        periodTxList.where((t) => t.type == _breakdownType).toList();
+    final denominator =
+        _breakdownType == 'expense' ? totalExpense : totalIncome;
+
+    // Group by category
+    final totalsByGroup = <int, double>{};
+    final countsByGroup = <int, int>{};
+    for (final tx in filtered) {
+      totalsByGroup[tx.groupId] =
+          (totalsByGroup[tx.groupId] ?? 0.0) + (tx.amount ?? 0.0);
+      countsByGroup[tx.groupId] = (countsByGroup[tx.groupId] ?? 0) + 1;
+    }
+
+    final sortedEntries = totalsByGroup.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Toggle Pills: Chi phí | Thu nhập (ref_30)
+        Row(
+          children: [
+            _buildTypeTogglePill(
+              label: 'Chi phí',
+              selected: _breakdownType == 'expense',
+              onTap: () => setState(() => _breakdownType = 'expense'),
+              isDark: isDark,
+            ),
+            const SizedBox(width: 10),
+            _buildTypeTogglePill(
+              label: 'Thu nhập',
+              selected: _breakdownType == 'income',
+              onTap: () => setState(() => _breakdownType = 'income'),
+              isDark: isDark,
+            ),
+            const Spacer(),
+            TextButton(
+              onPressed: () => widget.jumpToPage?.call(1),
+              child: const Text(
+                'Tất cả giao dịch',
+                style: TextStyle(
+                  color: AppPalette.primaryDark,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 13,
+                ),
+              ),
             ),
           ],
         ),
-        // title: const Text('HomeScreen'),
-      ),
-      body: ListView(
-         children: [
-           Container(
-             margin: const EdgeInsets.symmetric( horizontal: 10.0),
-             padding: const EdgeInsets.all(12.0),
-             decoration: BoxDecoration(
-               gradient: cardGradient,
-               border: Border.all(
-                 color: borderColor,
-                 width: 1.5,
-               ),
-               boxShadow: [
-                 BoxShadow(
-                   color: shadowColor,
-                   blurRadius: 12,
-                   offset: const Offset(0, 4),
-                 ),
-               ],
-               borderRadius: BorderRadius.circular(14.0),
-             ),
-             child: Column(
-               children: [
-                 Container(
-                   margin: const EdgeInsets.all(10.0),
-                   child: Row(
-                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                     children: [
-                       Text(s.get('my_wallet') ?? "Ví của tôi",
-                           style: const TextStyle(
-                             fontSize: 16.0,
-                             fontWeight: FontWeight.bold,
-                           )
-                       ),
-                       MyButton(
-                         onTap: () {
-                           _selectWallet(context);
-                         },
-                         child: Text(s.get('view_all') ?? "Xem tất cả",
-                           style: const TextStyle(
-                             fontSize: 13.0,
-                             fontWeight: FontWeight.bold,
-                             color: Colors.green,
-                           ),
-                         )
-                       ),
-                     ],
-                   ),
-                 ),
-                 Divider(
-                   color: Theme.of(context).dividerColor,
-                   height: 1,
-                   thickness: 1,
-                   indent: 10,
-                   endIndent: 10,
-                 ),
-                 Container(
-                   padding: const EdgeInsets.all(10.0),
-                   child: Row(
-                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                     children: [
-                       Row(
-                         children: [
-                           _wallet.id == 0 ?  Icon(Icons.language_outlined, color: Colors.green, size: 33,) : CircleAvatar(
-                             backgroundColor: Colors.transparent,
-                             radius: 20.0,
-                             child: CustomIcon(iconPath: _wallet.icon, size: 40),
-                           ),
-                           Container(
-                              margin: const EdgeInsets.only(left: 10.0),
-                             child: Text(Utils.translateWalletName(context, _wallet.name),
-                                 style: const TextStyle(
-                                   fontSize: 15.0,
-                                   fontWeight: FontWeight.w600,
-                                 )
-                             ),
-                           )
-                         ],
-                       ),
-                       Text(Utils.currencyFormat(_wallet.balance ?? 0),
-                         style: TextStyle(
-                           fontSize: 18.0,
-                           fontWeight: FontWeight.bold,
-                           color: balanceColor,
-                         ),
-                       ),
-                     ],
-                   ),
-                 ),
-               ],
-             ),
-           ),
-           const SizedBox(height: 12.0),
-           // Hero Banner: Quét QR & Hóa đơn thông minh (OCR + VietQR + 3-Layer ML)
-           Padding(
-             padding: const EdgeInsets.symmetric(horizontal: 10.0),
-             child: GestureDetector(
-               onTap: () {
-                 Navigator.of(context).push(
-                   MaterialPageRoute(
-                     builder: (_) => const ReceiptScanScreen(standaloneMode: true),
-                   ),
-                 );
-               },
-               child: Container(
-                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                 decoration: BoxDecoration(
-                   gradient: const LinearGradient(
-                     colors: [Color(0xFF0F766E), Color(0xFF0D9488), Color(0xFF10B981)],
-                     begin: Alignment.topLeft,
-                     end: Alignment.bottomRight,
-                   ),
-                   borderRadius: BorderRadius.circular(16),
-                   boxShadow: [
-                     BoxShadow(
-                       color: const Color(0xFF0D9488).withValues(alpha: 0.32),
-                       blurRadius: 12,
-                       offset: const Offset(0, 5),
-                     ),
-                   ],
-                 ),
-                 child: Row(
-                   children: [
-                     Container(
-                       padding: const EdgeInsets.all(11),
-                       decoration: BoxDecoration(
-                         color: Colors.white.withValues(alpha: 0.2),
-                         borderRadius: BorderRadius.circular(13),
-                       ),
-                       child: const Icon(
-                         Icons.qr_code_scanner_rounded,
-                         color: Colors.white,
-                         size: 28,
-                       ),
-                     ),
-                     const SizedBox(width: 12),
-                     Expanded(
-                       child: Column(
-                         crossAxisAlignment: CrossAxisAlignment.start,
-                         children: [
-                           Row(
-                             children: [
-                               const Flexible(
-                                 child: Text(
-                                   'Quét QR & Hóa Đơn Thông Minh',
-                                   maxLines: 1,
-                                   overflow: TextOverflow.ellipsis,
-                                   style: TextStyle(
-                                     color: Colors.white,
-                                     fontWeight: FontWeight.bold,
-                                     fontSize: 15,
-                                   ),
-                                 ),
-                               ),
-                               const SizedBox(width: 6),
-                               Container(
-                                 padding: const EdgeInsets.symmetric(
-                                   horizontal: 6,
-                                   vertical: 2,
-                                 ),
-                                 decoration: BoxDecoration(
-                                   color: Colors.white.withValues(alpha: 0.24),
-                                   borderRadius: BorderRadius.circular(6),
-                                 ),
-                                 child: const Text(
-                                   'OCR + ML',
-                                   style: TextStyle(
-                                     color: Colors.white,
-                                     fontSize: 10,
-                                     fontWeight: FontWeight.w800,
-                                   ),
-                                 ),
-                               ),
-                             ],
-                           ),
-                           const SizedBox(height: 3),
-                           Text(
-                             'Giải mã VietQR, Hóa đơn điện tử & Tự động phân loại chi tiêu bằng AI',
-                             style: TextStyle(
-                               color: Colors.white.withValues(alpha: 0.9),
-                               fontSize: 11.5,
-                             ),
-                           ),
-                         ],
-                       ),
-                     ),
-                     const SizedBox(width: 6),
-                     Container(
-                       padding: const EdgeInsets.all(6),
-                       decoration: BoxDecoration(
-                         color: Colors.white.withValues(alpha: 0.18),
-                         shape: BoxShape.circle,
-                       ),
-                       child: const Icon(
-                         Icons.arrow_forward_rounded,
-                         color: Colors.white,
-                         size: 18,
-                       ),
-                     ),
-                   ],
-                 ),
-               ),
-             ),
-           ),
-           const SizedBox(height: 10.0),
-           // Feature cards: Chatbot & Loan Management
-           Padding(
-             padding: const EdgeInsets.symmetric(horizontal: 10.0),
-             child: IntrinsicHeight(
-               child: Row(
-               children: [
-                 Expanded(
-                   child: GestureDetector(
-                     onTap: () {
-                       Navigator.of(context).push(
-                         MaterialPageRoute(builder: (context) => const ChatScreen()),
-                       );
-                     },
-                     child: Container(
-                       padding: const EdgeInsets.all(14),
-                       decoration: BoxDecoration(
-                         gradient: const LinearGradient(
-                           colors: [Color(0xFF6C63FF), Color(0xFF9B8FFF)],
-                           begin: Alignment.topLeft,
-                           end: Alignment.bottomRight,
-                         ),
-                         borderRadius: BorderRadius.circular(14),
-                         boxShadow: [
-                           BoxShadow(
-                             color: const Color(0xFF6C63FF).withValues(alpha: 0.3),
-                             blurRadius: 8,
-                             offset: const Offset(0, 4),
-                           ),
-                         ],
-                       ),
-                       child: Row(
-                         children: [
-                           Container(
-                             padding: const EdgeInsets.all(8),
-                             decoration: BoxDecoration(
-                               color: Colors.white.withValues(alpha: 0.2),
-                               borderRadius: BorderRadius.circular(10),
-                             ),
-                             child: const Icon(Icons.smart_toy_rounded, color: Colors.white, size: 24),
-                           ),
-                           const SizedBox(width: 10),
-                           Expanded(
-                             child: Column(
-                               crossAxisAlignment: CrossAxisAlignment.start,
-                               children: [
-                                 FittedBox(
-                                   fit: BoxFit.scaleDown,
-                                   alignment: Alignment.centerLeft,
-                                   child: Text(
-                                     s.get('chatbot') ?? 'Trợ lý tài chính',
-                                     style: const TextStyle(
-                                       color: Colors.white,
-                                       fontWeight: FontWeight.bold,
-                                       fontSize: 14,
-                                     ),
-                                   ),
-                                 ),
-                                 const SizedBox(height: 2),
-                                 FittedBox(
-                                   fit: BoxFit.scaleDown,
-                                   alignment: Alignment.centerLeft,
-                                   child: Text(
-                                     s.get('chatbot_subtitle') ?? 'Hỏi đáp với AI',
-                                     style: TextStyle(
-                                       color: Colors.white.withValues(alpha: 0.8),
-                                       fontSize: 11,
-                                     ),
-                                   ),
-                                 ),
-                               ],
-                             ),
-                           ),
-                           Icon(Icons.chevron_right, color: Colors.white.withValues(alpha: 0.7), size: 20),
-                         ],
-                       ),
-                     ),
-                   ),
-                 ),
-                 const SizedBox(width: 10),
-                 Expanded(
-                   child: GestureDetector(
-                     onTap: () {
-                       Navigator.pushNamed(context, '/LoanList');
-                     },
-                     child: Container(
-                       padding: const EdgeInsets.all(14),
-                       decoration: BoxDecoration(
-                         gradient: const LinearGradient(
-                           colors: [Color(0xFFFF8C42), Color(0xFFFFAB76)],
-                           begin: Alignment.topLeft,
-                           end: Alignment.bottomRight,
-                         ),
-                         borderRadius: BorderRadius.circular(14),
-                         boxShadow: [
-                           BoxShadow(
-                             color: const Color(0xFFFF8C42).withValues(alpha: 0.3),
-                             blurRadius: 8,
-                             offset: const Offset(0, 4),
-                           ),
-                         ],
-                       ),
-                       child: Row(
-                         children: [
-                           Container(
-                             padding: const EdgeInsets.all(8),
-                             decoration: BoxDecoration(
-                               color: Colors.white.withValues(alpha: 0.2),
-                               borderRadius: BorderRadius.circular(10),
-                             ),
-                             child: const Icon(Icons.account_balance_wallet_rounded, color: Colors.white, size: 24),
-                           ),
-                           const SizedBox(width: 10),
-                           Expanded(
-                             child: Column(
-                               crossAxisAlignment: CrossAxisAlignment.start,
-                               children: [
-                                 FittedBox(
-                                   fit: BoxFit.scaleDown,
-                                   alignment: Alignment.centerLeft,
-                                   child: Text(
-                                     s.get('loan_management') ?? 'Sổ nợ',
-                                     style: const TextStyle(
-                                       color: Colors.white,
-                                       fontWeight: FontWeight.bold,
-                                       fontSize: 14,
-                                     ),
-                                   ),
-                                 ),
-                                 const SizedBox(height: 2),
-                                 FittedBox(
-                                   fit: BoxFit.scaleDown,
-                                   alignment: Alignment.centerLeft,
-                                   child: Text(
-                                     s.get('loan_subtitle') ?? 'Vay & Cho vay',
-                                     style: TextStyle(
-                                       color: Colors.white.withValues(alpha: 0.8),
-                                       fontSize: 11,
-                                     ),
-                                   ),
-                                 ),
-                               ],
-                             ),
-                           ),
-                           Icon(Icons.chevron_right, color: Colors.white.withValues(alpha: 0.7), size: 20),
-                         ],
-                       ),
-                     ),
-                   ),
-                 ),
-               ],
-             ),
-             ),
-           ),
-             const QuickAddWidget(),
-             const MiniDashboardWidget(),
-             const QuickStatsWidget(),
-             FinancialForecastCard(
-               onSetupBudget: () => widget.jumpToPage?.call(2),
-             ),
-           Container(
-             margin: const EdgeInsets.symmetric( horizontal: 10.0),
-             child: Container(
-               margin: const EdgeInsets.symmetric(vertical: 10.0),
-               child: Row(
-                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                 children: [
-                   Text(s.get('spending_report') ?? "Báo cáo chi tiêu",
-                       style: const TextStyle(
-                         fontSize: 13.0,
-                         fontWeight: FontWeight.bold,
-                         color: Colors.grey,
-                       )
-                   ),
-                   MyButton(
-                        backgroundColor: Colors.transparent,
-                       onTap: () {
-                         _showReportForPeriod(context);
-                       },
-                       child: Text(s.get('view_all') ?? "Xem tất cả",
-                         style: const TextStyle(
-                           fontSize: 13.0,
-                           fontWeight: FontWeight.bold,
-                           color: Colors.green,
-                         ),
-                       )
-                   ),
-                 ],
-               ),
-             ),
-           ),
-           const HomeReportWidget(),
-           const SizedBox(
-             height: 10.0,
-           ),
-           Container(
-             margin: const EdgeInsets.symmetric( horizontal: 10.0),
-             child: Container(
-               margin: const EdgeInsets.symmetric(vertical: 10.0),
-               child: Row(
-                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                 children: [
-                   Text(s.get('recent_transactions') ?? "Giao dịch gần đây",
-                       style: const TextStyle(
-                         fontSize: 13.0,
-                         fontWeight: FontWeight.bold,
-                         color: Colors.grey,
-                       )
-                   ),
-                   MyButton(
-                       backgroundColor: Colors.transparent,
-                       onTap: () {
-                         widget.jumpToPage(1);
-                       },
-                       child: Text(s.get('view_all') ?? "Xem tất cả",
-                         style: const TextStyle(
-                           fontSize: 13.0,
-                           fontWeight: FontWeight.bold,
-                           color: Colors.green,
-                         ),
-                       )
-                   ),
-                 ],
-               ),
-             ),
-           ),
-           Container(
-             margin: const EdgeInsets.symmetric( horizontal: 10.0),
-             padding: const EdgeInsets.all(10.0),
-             decoration: BoxDecoration(
-               color: Theme.of(context).cardColor,
-               borderRadius: BorderRadius.circular(10.0),
-             ),
-             child: Column(
-               children: [
-                 Container(
-                   margin: const EdgeInsets.only(top: 10.0),
-                   child: Column(
-                     crossAxisAlignment: CrossAxisAlignment.start,
-                     children: [
-                        if(transactionNewest.isNotEmpty)
-                          for(var item in transactionNewest)
-                            ListTile(
-                                leading: CircleAvatar(
-                                  backgroundColor: Colors.transparent,
-                                  radius: 20.0,
-                                  child: CustomIcon(iconPath: item.group?.icon, size: 40),
-                                ),
-                                title: Text(Utils.translateGroupName(context, item.group?.name),
-                                style: TextStyle(
-                                  fontSize: 13.0,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                              subtitle: Text(MyDateUtils.toStringFormat00FromString(item.date ?? "", context: context),
-                                style: TextStyle(
-                                  fontSize: 13.0,
-                                ),
-                              ),
-                              trailing: Text(
-                                (item.type == 'expense' ? "-" : "+") + Utils.currencyFormat(item.amount ?? 0),
-                                style: TextStyle(
-                                  fontSize: 13.0,
-                                  fontWeight: FontWeight.bold,
-                                  color: item.type == 'expense' ? Colors.red : Colors.green,
-                                ),
-                              ),
-                            ),
-                       if(!transactionNewest.isNotEmpty)
-                         Container(
-                             padding: const EdgeInsets.only(bottom:20.0),
-                             margin: const EdgeInsets.only(top: 10.0),
-                             child: Center(
-                               child: Text(s.get('no_transactions_yet') ?? "Chưa có giao dịch nào",
-                                 style: const TextStyle(
-                                   fontSize: 13.0,
-                                   fontWeight: FontWeight.normal,
-                                   color: Colors.grey,
-                                 ),
-                               ),
-                             )
-                         ),
-                     ],
-                   ),
-                 ),
-               ],
-             ),
-           ),
-            SizedBox(
-              height: 100.0,
+        const SizedBox(height: 10),
+
+        if (sortedEntries.isEmpty)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+            decoration: BoxDecoration(
+              color: isDark ? AppPalette.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isDark ? AppPalette.darkBorder : AppPalette.lightBorder,
+              ),
             ),
-         ],
+            child: Column(
+              children: [
+                Text(
+                  _breakdownType == 'expense'
+                      ? 'Chưa có chi phí nào trong kỳ này ✨'
+                      : 'Chưa có thu nhập nào trong kỳ này ✨',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 14.5,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Bấm nút + hoặc quét mã VietQR / Hóa đơn để Mochi tự động ghi sổ nhé!',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: isDark
+                        ? AppPalette.textSecondaryDark
+                        : AppPalette.textSecondaryLight,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => const ChatScreen()),
+                        );
+                      },
+                      icon: const Icon(Icons.chat_bubble_outline_rounded,
+                          size: 17),
+                      label: const Text('Chat với Mochi'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppPalette.primaryDark,
+                        side: const BorderSide(color: AppPalette.mintBorder),
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                    ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                const ReceiptScanScreen(standaloneMode: true),
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.qr_code_scanner_rounded, size: 17),
+                      label: const Text('Quét QR / Hóa đơn'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppPalette.primary,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: const StadiumBorder(),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: isDark ? AppPalette.darkCard : Colors.white,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: isDark ? AppPalette.darkBorder : AppPalette.lightBorder,
+              ),
+            ),
+            child: Column(
+              children: sortedEntries.map((entry) {
+                final group = groupProxy.getById(entry.key);
+                final pct =
+                    denominator > 0 ? (entry.value / denominator).clamp(0.0, 1.0) : 0.0;
+                final count = countsByGroup[entry.key] ?? 1;
+                final iconCode = int.tryParse(group.icon ?? '');
+                final barColor = _breakdownType == 'expense'
+                    ? AppPalette.expense
+                    : AppPalette.income;
+
+                return Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 38,
+                            height: 38,
+                            decoration: BoxDecoration(
+                              color: barColor.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Icon(
+                              iconCode != null
+                                  ? IconData(iconCode,
+                                      fontFamily: 'MaterialIcons')
+                                  : Icons.category_rounded,
+                              size: 20,
+                              color: barColor,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  Utils.translateGroupName(context, group.name),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                Text(
+                                  '$count giao dịch • ${(pct * 100).toStringAsFixed(0)}%',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: Colors.grey,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            _showAmount
+                                ? Utils.currencyFormat(entry.value)
+                                : '••••••',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 14.5,
+                              color: barColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 7),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          value: pct,
+                          minHeight: 6,
+                          backgroundColor: barColor.withValues(alpha: 0.10),
+                          valueColor: AlwaysStoppedAnimation<Color>(barColor),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildTypeTogglePill({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    required bool isDark,
+  }) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 9),
+        decoration: BoxDecoration(
+          color: selected
+              ? AppPalette.primary
+              : (isDark ? AppPalette.darkCard : Colors.white),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: selected
+                ? AppPalette.primary
+                : (isDark ? AppPalette.darkBorder : AppPalette.lightBorder),
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected
+                ? Colors.white
+                : (isDark
+                    ? AppPalette.textSecondaryDark
+                    : AppPalette.textSecondaryLight),
+            fontWeight: FontWeight.w700,
+            fontSize: 13.5,
+          ),
+        ),
       ),
     );
   }
 }
-
-

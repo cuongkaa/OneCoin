@@ -142,7 +142,7 @@ class StorageStageProxy extends ChangeNotifier {
     }
   }
 
-  /// Đăng ký: Gọi thẳng API (không chờ /health dư thừa), tự động lưu local nếu offline
+  /// Đăng ký: Gọi thẳng API, tự động chuyển mượt sang lưu cục bộ SQLite nếu mất mạng HOẶC máy chủ Cloud bị lỗi 5xx
   Future<String?> registerUser({
     required String username,
     required String email,
@@ -156,7 +156,10 @@ class StorageStageProxy extends ChangeNotifier {
       displayName: displayName,
     );
 
-    if (result['networkError'] != true) {
+    final bool cloudDown =
+        result['networkError'] == true || result['serverUnavailable'] == true;
+
+    if (!cloudDown) {
       _isOnline = true;
       if (result['success'] == true) {
         final user = result['user'];
@@ -181,22 +184,22 @@ class StorageStageProxy extends ChangeNotifier {
         unawaited(ApiService.instance.post(ApiConfig.groupsInit, {}));
         return null;
       } else {
-        return result['error'];
+        return result['error']?.toString();
       }
     }
 
     _isOnline = false;
-    // Fallback: Đăng ký local tức thì (offline)
+    // Fallback: Đăng ký local tức thì trên SQLite (khi mất mạng hoặc Server Render/DB bảo trì 5xx)
     final db = await DatabaseHelper.instance.database;
 
     final usernameCheck = await db.query('users', where: 'username = ?', whereArgs: [username]);
     if (usernameCheck.isNotEmpty) {
-      return "Tên đăng nhập đã tồn tại";
+      return "Tên đăng nhập đã tồn tại trên thiết bị";
     }
 
     final emailCheck = await db.query('users', where: 'email = ?', whereArgs: [email]);
     if (emailCheck.isNotEmpty) {
-      return "Email đã được sử dụng";
+      return "Email đã được sử dụng trên thiết bị";
     }
 
     final randomDigits = 10000 + DateTime.now().millisecondsSinceEpoch % 90000;
@@ -215,7 +218,53 @@ class StorageStageProxy extends ChangeNotifier {
     return null;
   }
 
-  /// Đăng nhập: Gọi thẳng API 1 bước (tiết kiệm 1 vòng RTT), tự động fallback SQLite ngay khi offline
+  /// Tạo nhanh tài khoản cục bộ & đăng nhập ngay khi máy chủ Cloud đang bảo trì 5xx
+  Future<String?> provisionLocalAccountAndLogin({
+    required String username,
+    required String password,
+  }) async {
+    final cleanUser = username.trim();
+    final db = await DatabaseHelper.instance.database;
+    final existing = await db.query(
+      'users',
+      where: 'username = ? OR email = ?',
+      whereArgs: [cleanUser, cleanUser],
+    );
+
+    if (existing.isEmpty) {
+      final randomDigits = 10000 + DateTime.now().millisecondsSinceEpoch % 90000;
+      final id = '17710$randomDigits';
+      final email = cleanUser.contains('@') ? cleanUser : '$cleanUser@local.mochi.ai';
+      final hashed = await _hashSecretAsync(password);
+      await db.insert('users', {
+        'id': id,
+        'username': cleanUser,
+        'email': email,
+        'password': hashed,
+      });
+      await saveInfoUser("displayName_$cleanUser", cleanUser);
+      await saveInfoUser("unsynced_account_$cleanUser", "1");
+      await _saveUserLocally(
+        id: id,
+        username: cleanUser,
+        email: email,
+        displayName: cleanUser,
+      );
+    } else {
+      final row = existing.first;
+      await _saveUserLocally(
+        id: row['id'].toString(),
+        username: row['username'].toString(),
+        email: row['email'].toString(),
+        displayName: row['username'].toString(),
+      );
+    }
+
+    isLogin = true;
+    return null;
+  }
+
+  /// Đăng nhập: Gọi thẳng API, tự động fallback SQLite ngay cả khi mất mạng LẪN khi Server Cloud lỗi 5xx
   Future<String?> loginUser({
     required String username,
     required String password,
@@ -226,7 +275,10 @@ class StorageStageProxy extends ChangeNotifier {
       password: password,
     );
 
-    if (result['networkError'] != true) {
+    final bool cloudDown =
+        result['networkError'] == true || result['serverUnavailable'] == true;
+
+    if (!cloudDown) {
       _isOnline = true;
       if (result['success'] == true) {
         final user = result['user'];
@@ -262,7 +314,7 @@ class StorageStageProxy extends ChangeNotifier {
         return null;
       }
 
-      // Kiểm tra trường hợp tài khoản được tạo lúc Offline
+      // Kiểm tra trường hợp tài khoản được tạo lúc Offline trên máy này
       final localMatches = await db.query(
         'users',
         where: 'username = ? OR email = ?',
@@ -293,17 +345,25 @@ class StorageStageProxy extends ChangeNotifier {
             unawaited(SyncService.instance.uploadAllData());
             final prefs = await SharedPreferences.getInstance();
             await prefs.remove("unsynced_account_$localUsername");
-            isLogin = true;
-            return null;
+          } else {
+            // Dù server không cho đồng bộ ngay vẫn cho đăng nhập cục bộ mượt mà!
+            await _saveUserLocally(
+              id: localUser['id'].toString(),
+              username: localUsername,
+              email: localEmail,
+              displayName: displayName,
+            );
           }
+          isLogin = true;
+          return null;
         }
       }
 
-      return result['error'];
+      return result['error']?.toString();
     }
 
     _isOnline = false;
-    // Fallback: Đăng nhập local tức thì (offline)
+    // Fallback: Đăng nhập local tức thì (khi mất mạng hoặc Server Cloud gặp lỗi DB 5xx)
     final candidates = await db.query(
       'users',
       where: 'username = ? OR email = ?',
@@ -329,7 +389,10 @@ class StorageStageProxy extends ChangeNotifier {
     }
 
     if (matchedUser == null) {
-      return "Sai tên đăng nhập hoặc mật khẩu";
+      if (result['serverUnavailable'] == true) {
+        return 'CLOUD_DB_DOWN';
+      }
+      return "Sai tên đăng nhập hoặc mật khẩu (hoặc chưa đăng ký trên thiết bị này khi Offline)";
     }
 
     final displayName =

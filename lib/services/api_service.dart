@@ -5,7 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_config.dart';
 
-/// Service gọi REST API backend (Tương thích 100% cả Android/iOS/Desktop và Chrome Web)
+/// Service gọi REST API backend (Tương thích Android/iOS/Desktop/Web + Tự động chống lỗi 5xx Cloud DB)
 class ApiService {
   static final ApiService instance = ApiService._();
   ApiService._();
@@ -24,11 +24,12 @@ class ApiService {
 
   static const Duration _onlineCacheTtl = Duration(seconds: 30);
   static const Duration _offlineCacheTtl = Duration(seconds: 20);
-  static const Duration _requestTimeout = Duration(seconds: 10);
+  static const Duration _requestTimeout = Duration(seconds: 8);
 
-  /// Nhận diện mọi lỗi kết nối mạng đa nền tảng (bao gồm SocketException trên Mobile & ClientException 'Failed to fetch' trên Chrome Web)
   static bool _isNetworkException(Object error) {
-    if (error is TimeoutException || error is http.ClientException) {
+    if (error is TimeoutException ||
+        error is http.ClientException ||
+        error is FormatException) {
       return true;
     }
     final msg = error.toString();
@@ -36,10 +37,24 @@ class ApiService {
         msg.contains('Failed to fetch') ||
         msg.contains('XMLHttpRequest') ||
         msg.contains('Connection refused') ||
+        msg.contains('HandshakeException') ||
         msg.contains('Network is unreachable');
   }
 
+  static Map<String, dynamic> _safeDecodeBody(String rawBody) {
+    if (rawBody.trim().isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+      return {'data': decoded};
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
   Future<void> _ensureTokensLoaded() async {
+    await ApiConfig.ensureLoaded();
     if (_tokensLoaded) return;
     final prefs = await SharedPreferences.getInstance();
     _accessToken = prefs.getString('jwt_token');
@@ -48,12 +63,20 @@ class ApiService {
     _tokensLoaded = true;
   }
 
+  void resetReachabilityCache() {
+    _cachedReachable = null;
+    _lastReachabilityCheck = null;
+  }
+
   Future<String?> getToken() async {
     await _ensureTokensLoaded();
     return _accessToken;
   }
 
-  Future<void> saveTokens({required String accessToken, required String refreshToken}) async {
+  Future<void> saveTokens({
+    required String accessToken,
+    required String refreshToken,
+  }) async {
     _accessToken = accessToken;
     _refreshToken = refreshToken;
     _tokensLoaded = true;
@@ -87,7 +110,6 @@ class ApiService {
     final token = await getToken();
     return {
       'Content-Type': 'application/json',
-      // Không gửi 'Connection: keep-alive' trên trình duyệt Chrome để tránh lỗi Forbidden Header / CORS Preflight
       if (!kIsWeb) 'Connection': 'keep-alive',
       if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
     };
@@ -109,6 +131,7 @@ class ApiService {
   Future<bool> _doRefreshToken() async {
     try {
       await _ensureTokensLoaded();
+      if (ApiConfig.isOfflineOnlyMode) return false;
       final refreshToken = _refreshToken;
       if (refreshToken == null || refreshToken.isEmpty) {
         return false;
@@ -123,13 +146,13 @@ class ApiService {
               'deviceId': await _getDeviceId(),
             }),
           )
-          .timeout(const Duration(seconds: 8));
+          .timeout(const Duration(seconds: 6));
 
       if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
+        final data = _safeDecodeBody(response.body);
         await saveTokens(
-          accessToken: data['token'],
-          refreshToken: data['refreshToken'],
+          accessToken: data['token']?.toString() ?? '',
+          refreshToken: data['refreshToken']?.toString() ?? '',
         );
         _markReachable(true);
         return true;
@@ -156,7 +179,15 @@ class ApiService {
     Duration timeout = const Duration(milliseconds: 2200),
     bool forceRefresh = false,
   }) async {
-    if (!forceRefresh && _cachedReachable != null && _lastReachabilityCheck != null) {
+    await ApiConfig.ensureLoaded();
+    if (ApiConfig.isOfflineOnlyMode) {
+      _markReachable(false);
+      return false;
+    }
+
+    if (!forceRefresh &&
+        _cachedReachable != null &&
+        _lastReachabilityCheck != null) {
       final age = DateTime.now().difference(_lastReachabilityCheck!);
       final ttl = _cachedReachable! ? _onlineCacheTtl : _offlineCacheTtl;
       if (age < ttl) {
@@ -168,9 +199,8 @@ class ApiService {
 
     _inflightHealthCheck = () async {
       try {
-        final response = await _client
-            .get(Uri.parse(ApiConfig.health))
-            .timeout(timeout);
+        final response =
+            await _client.get(Uri.parse(ApiConfig.health)).timeout(timeout);
         final ok = response.statusCode == 200;
         _markReachable(ok);
         return ok;
@@ -191,6 +221,16 @@ class ApiService {
     required String password,
     String? displayName,
   }) async {
+    await ApiConfig.ensureLoaded();
+    if (ApiConfig.isOfflineOnlyMode) {
+      return {
+        'success': false,
+        'networkError': true,
+        'offlineMode': true,
+        'error': 'Đang ở chế độ Offline cục bộ',
+      };
+    }
+
     try {
       final response = await _client
           .post(
@@ -204,24 +244,36 @@ class ApiService {
               'deviceId': await _getDeviceId(),
             }),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 8));
 
-      _markReachable(true);
-      final data = jsonDecode(response.body);
+      final data = _safeDecodeBody(response.body);
 
-      if (response.statusCode == 201) {
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        _markReachable(true);
         await saveTokens(
-          accessToken: data['token'],
-          refreshToken: data['refreshToken'] ?? '',
+          accessToken: data['token']?.toString() ?? '',
+          refreshToken: data['refreshToken']?.toString() ?? '',
         );
         return {'success': true, 'user': data['user'], 'token': data['token']};
-      } else {
+      }
+
+      // Khi Server Cloud gặp sự cố DB / 5xx (500, 502, 503, 504), đánh dấu serverUnavailable để tự fallback SQLite!
+      if (response.statusCode >= 500) {
+        _markReachable(false);
         return {
           'success': false,
+          'serverUnavailable': true,
           'statusCode': response.statusCode,
-          'error': data['error'] ?? 'Đăng ký thất bại',
+          'error': data['error'] ?? 'Máy chủ đám mây đang bảo trì',
         };
       }
+
+      _markReachable(true);
+      return {
+        'success': false,
+        'statusCode': response.statusCode,
+        'error': data['error'] ?? 'Đăng ký thất bại',
+      };
     } catch (e) {
       if (_isNetworkException(e)) {
         _markReachable(false);
@@ -231,7 +283,11 @@ class ApiService {
           'error': 'Không thể kết nối đến máy chủ (${ApiConfig.baseUrl})',
         };
       }
-      return {'success': false, 'error': 'Lỗi xử lý phản hồi: $e'};
+      return {
+        'success': false,
+        'serverUnavailable': true,
+        'error': 'Lỗi phản hồi máy chủ: $e',
+      };
     }
   }
 
@@ -239,6 +295,16 @@ class ApiService {
     required String username,
     required String password,
   }) async {
+    await ApiConfig.ensureLoaded();
+    if (ApiConfig.isOfflineOnlyMode) {
+      return {
+        'success': false,
+        'networkError': true,
+        'offlineMode': true,
+        'error': 'Đang ở chế độ Offline cục bộ',
+      };
+    }
+
     try {
       final response = await _client
           .post(
@@ -250,24 +316,35 @@ class ApiService {
               'deviceId': await _getDeviceId(),
             }),
           )
-          .timeout(const Duration(seconds: 12));
+          .timeout(const Duration(seconds: 8));
 
-      _markReachable(true);
-      final data = jsonDecode(response.body);
+      final data = _safeDecodeBody(response.body);
 
       if (response.statusCode == 200) {
+        _markReachable(true);
         await saveTokens(
-          accessToken: data['token'],
-          refreshToken: data['refreshToken'] ?? '',
+          accessToken: data['token']?.toString() ?? '',
+          refreshToken: data['refreshToken']?.toString() ?? '',
         );
         return {'success': true, 'user': data['user'], 'token': data['token']};
-      } else {
+      }
+
+      if (response.statusCode >= 500) {
+        _markReachable(false);
         return {
           'success': false,
+          'serverUnavailable': true,
           'statusCode': response.statusCode,
-          'error': data['error'] ?? 'Đăng nhập thất bại',
+          'error': data['error'] ?? 'Máy chủ đám mây đang bảo trì',
         };
       }
+
+      _markReachable(true);
+      return {
+        'success': false,
+        'statusCode': response.statusCode,
+        'error': data['error'] ?? 'Đăng nhập thất bại',
+      };
     } catch (e) {
       if (_isNetworkException(e)) {
         _markReachable(false);
@@ -277,11 +354,16 @@ class ApiService {
           'error': 'Không thể kết nối đến máy chủ (${ApiConfig.baseUrl})',
         };
       }
-      return {'success': false, 'error': 'Lỗi xử lý phản hồi: $e'};
+      return {
+        'success': false,
+        'serverUnavailable': true,
+        'error': 'Lỗi phản hồi máy chủ: $e',
+      };
     }
   }
 
-  Future<Map<String, dynamic>> getProfile() => _authenticatedGet(ApiConfig.profile);
+  Future<Map<String, dynamic>> getProfile() =>
+      _authenticatedGet(ApiConfig.profile);
 
   Future<Map<String, dynamic>> updateProfile({
     String? displayName,
@@ -311,7 +393,8 @@ class ApiService {
     return result;
   }
 
-  Future<Map<String, dynamic>> _authenticatedPut(String url, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> _authenticatedPut(
+      String url, Map<String, dynamic> body) async {
     var result = await put(url, body);
     if (result['statusCode'] == 401 && await _tryRefreshToken()) {
       result = await put(url, body);
@@ -320,6 +403,10 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> get(String url) async {
+    await ApiConfig.ensureLoaded();
+    if (ApiConfig.isOfflineOnlyMode) {
+      return {'success': false, 'networkError': true, 'error': 'Offline mode'};
+    }
     try {
       var response = await _client
           .get(Uri.parse(url), headers: await _headers())
@@ -329,22 +416,31 @@ class ApiService {
             .get(Uri.parse(url), headers: await _headers())
             .timeout(_requestTimeout);
       }
-      _markReachable(true);
+      _markReachable(response.statusCode < 500);
       return {
         'success': response.statusCode == 200,
-        'data': jsonDecode(response.body),
+        'data': _safeDecodeBody(response.body),
         'statusCode': response.statusCode,
       };
     } catch (e) {
       if (_isNetworkException(e)) {
         _markReachable(false);
-        return {'success': false, 'networkError': true, 'error': 'Mất kết nối máy chủ'};
+        return {
+          'success': false,
+          'networkError': true,
+          'error': 'Mất kết nối máy chủ',
+        };
       }
       return {'success': false, 'error': 'Lỗi: $e'};
     }
   }
 
-  Future<Map<String, dynamic>> post(String url, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> post(
+      String url, Map<String, dynamic> body) async {
+    await ApiConfig.ensureLoaded();
+    if (ApiConfig.isOfflineOnlyMode) {
+      return {'success': false, 'networkError': true, 'error': 'Offline mode'};
+    }
     try {
       final encoded = jsonEncode(body);
       var response = await _client
@@ -356,22 +452,31 @@ class ApiService {
             .post(Uri.parse(url), headers: await _headers(), body: encoded)
             .timeout(_requestTimeout);
       }
-      _markReachable(true);
+      _markReachable(response.statusCode < 500);
       return {
         'success': response.statusCode == 200 || response.statusCode == 201,
-        'data': jsonDecode(response.body),
+        'data': _safeDecodeBody(response.body),
         'statusCode': response.statusCode,
       };
     } catch (e) {
       if (_isNetworkException(e)) {
         _markReachable(false);
-        return {'success': false, 'networkError': true, 'error': 'Mất kết nối máy chủ'};
+        return {
+          'success': false,
+          'networkError': true,
+          'error': 'Mất kết nối máy chủ',
+        };
       }
       return {'success': false, 'error': 'Lỗi: $e'};
     }
   }
 
-  Future<Map<String, dynamic>> put(String url, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> put(
+      String url, Map<String, dynamic> body) async {
+    await ApiConfig.ensureLoaded();
+    if (ApiConfig.isOfflineOnlyMode) {
+      return {'success': false, 'networkError': true, 'error': 'Offline mode'};
+    }
     try {
       final encoded = jsonEncode(body);
       var response = await _client
@@ -383,22 +488,30 @@ class ApiService {
             .put(Uri.parse(url), headers: await _headers(), body: encoded)
             .timeout(_requestTimeout);
       }
-      _markReachable(true);
+      _markReachable(response.statusCode < 500);
       return {
         'success': response.statusCode == 200,
-        'data': jsonDecode(response.body),
+        'data': _safeDecodeBody(response.body),
         'statusCode': response.statusCode,
       };
     } catch (e) {
       if (_isNetworkException(e)) {
         _markReachable(false);
-        return {'success': false, 'networkError': true, 'error': 'Mất kết nối máy chủ'};
+        return {
+          'success': false,
+          'networkError': true,
+          'error': 'Mất kết nối máy chủ',
+        };
       }
       return {'success': false, 'error': 'Lỗi: $e'};
     }
   }
 
   Future<Map<String, dynamic>> delete(String url) async {
+    await ApiConfig.ensureLoaded();
+    if (ApiConfig.isOfflineOnlyMode) {
+      return {'success': false, 'networkError': true, 'error': 'Offline mode'};
+    }
     try {
       var response = await _client
           .delete(Uri.parse(url), headers: await _headers())
@@ -409,16 +522,20 @@ class ApiService {
             .delete(Uri.parse(url), headers: await _headers())
             .timeout(_requestTimeout);
       }
-      _markReachable(true);
+      _markReachable(response.statusCode < 500);
       return {
         'success': response.statusCode == 200,
-        'data': jsonDecode(response.body),
+        'data': _safeDecodeBody(response.body),
         'statusCode': response.statusCode,
       };
     } catch (e) {
       if (_isNetworkException(e)) {
         _markReachable(false);
-        return {'success': false, 'networkError': true, 'error': 'Mất kết nối máy chủ'};
+        return {
+          'success': false,
+          'networkError': true,
+          'error': 'Mất kết nối máy chủ',
+        };
       }
       return {'success': false, 'error': 'Lỗi: $e'};
     }

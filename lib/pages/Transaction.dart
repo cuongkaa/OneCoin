@@ -257,128 +257,137 @@ class _Transaction extends State<Transaction> with TickerProviderStateMixin, Aut
       itemCount: sections.length + 2,
       itemBuilder: (context, index) {
         if (index == 0) {
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final borderCol = isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0);
           return Container(
-            margin: const EdgeInsets.only(top: 1.0),
-            padding: const EdgeInsets.symmetric(vertical: 10.0),
-            constraints: const BoxConstraints(
-              minHeight: 80,
+            margin: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardColor,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: borderCol),
             ),
-            color: Theme.of(context).cardColor,
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 15.0),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      SizedBox(
-                        width: 100,
-                        child: Text(S.of(context).get('opening_balance') ?? "Số dư đầu kỳ"),
-                      ),
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(Utils.currencyFormat(amountBefore), maxLines: 1),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      S.of(context).get('opening_balance') ?? "Số dư đầu kỳ",
+                      style: TextStyle(color: Colors.grey.shade600, fontSize: 13.5),
+                    ),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          Utils.currencyFormat(amountBefore),
+                          maxLines: 1,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
-                      )
-                    ],
-                  ),
+                      ),
+                    ),
+                  ],
                 ),
                 if (sumIncome > 0) ...[
-                  const SizedBox(height: 5),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 15.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        SizedBox(
-                          width: 150,
-                          child: Text(S.of(context).get('total_income') ?? "Tổng thu"),
-                        ),
-                        Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              "+${Utils.currencyFormat(sumIncome)}",
-                              maxLines: 1,
-                              style: const TextStyle(color: Colors.green),
-                            ),
-                          ),
-                        )
-                      ],
-                    ),
-                  ),
-                ],
-                if (sumExpense > 0) ...[
-                  const SizedBox(height: 5),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 15.0),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        SizedBox(
-                          width: 150,
-                          child: Text(S.of(context).get('total_expense') ?? "Tổng chi"),
-                        ),
-                        Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              "-${Utils.currencyFormat(sumExpense)}",
-                              maxLines: 1,
-                              style: const TextStyle(color: Colors.red),
-                            ),
-                          ),
-                        )
-                      ],
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 5),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 15.0),
-                  child: Row(
+                  const SizedBox(height: 8),
+                  Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      SizedBox(
-                        width: 150,
-                        child: Text(
-                          S.of(context).get('ending_balance') ?? "Số dư cuối kỳ",
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
+                      Text(
+                        S.of(context).get('total_income') ?? "Tổng thu",
+                        style: TextStyle(color: Colors.grey.shade600, fontSize: 13.5),
                       ),
                       Flexible(
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Text(
-                            "${(amountBefore + amountInPeriod > 0 ? "+" : "")}${Utils.currencyFormat(amountBefore + amountInPeriod)}",
+                            "+${Utils.currencyFormat(sumIncome)}",
                             maxLines: 1,
                             style: const TextStyle(
-                              fontSize: 16.0,
-                              fontWeight: FontWeight.bold,
+                              color: Color(0xFF10B981),
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
                         ),
-                      )
+                      ),
                     ],
                   ),
+                ],
+                if (sumExpense > 0) ...[
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        S.of(context).get('total_expense') ?? "Tổng chi",
+                        style: TextStyle(color: Colors.grey.shade600, fontSize: 13.5),
+                      ),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            "-${Utils.currencyFormat(sumExpense)}",
+                            maxLines: 1,
+                            style: const TextStyle(
+                              color: Color(0xFFEF4444),
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  child: Divider(height: 1, color: borderCol),
                 ),
-                const SizedBox(height: 5),
-                Center(
-                  child: GestureDetector(
-                    onTap: () {
-                      _showReportForPeriod(context);
-                    },
-                    child: Text(
-                      S.of(context).get('view_report_for_period') ?? "Xem báo cáo cho giai đoạn này",
-                      style: const TextStyle(
-                        color: Colors.green,
-                        fontSize: 16.0,
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      S.of(context).get('ending_balance') ?? "Số dư cuối kỳ",
+                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+                    ),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          "${(amountBefore + amountInPeriod > 0 ? "+" : "")}${Utils.currencyFormat(amountBefore + amountInPeriod)}",
+                          maxLines: 1,
+                          style: const TextStyle(
+                            fontSize: 16.0,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => _showReportForPeriod(context),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.bar_chart_rounded, size: 17, color: Color(0xFF0D9488)),
+                        SizedBox(width: 5),
+                        Text(
+                          "Xem báo cáo cho giai đoạn này",
+                          style: TextStyle(
+                            color: Color(0xFF0D9488),
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                )
+                ),
               ],
             ),
           );
@@ -407,14 +416,24 @@ class _Transaction extends State<Transaction> with TickerProviderStateMixin, Aut
     }
     for(final key in map.keys){
       result.add(Container(
-        margin: const EdgeInsets.only(top: 10.0),
-        child: StickyHeader(
-          header: _renderStickyHeaderTransaction(key, map[key]!),
-          content: Column(
-            children: [
-              for (final item in map[key]!)
-                TransactionItem(transaction: item, showType: 'date'),
-            ],
+        margin: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: Theme.of(context).dividerColor,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: StickyHeader(
+            header: _renderStickyHeaderTransaction(key, map[key]!),
+            content: Column(
+              children: [
+                for (final item in map[key]!)
+                  TransactionItem(transaction: item, showType: 'date'),
+              ],
+            ),
           ),
         ),
       ));
@@ -436,14 +455,24 @@ class _Transaction extends State<Transaction> with TickerProviderStateMixin, Aut
     }
     for(final key in map.keys){
       result.add(Container(
-        margin: const EdgeInsets.only(top: 10.0),
-        child: StickyHeader(
-          header: _renderStickyHeaderTransaction(key, map[key]!),
-          content: Column(
-            children: [
-              for (final item in map[key]!)
-                TransactionItem(transaction: item, showType: 'group',),
-            ],
+        margin: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
+        decoration: BoxDecoration(
+          color: Theme.of(context).cardColor,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: Theme.of(context).dividerColor,
+          ),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          child: StickyHeader(
+            header: _renderStickyHeaderTransaction(key, map[key]!),
+            content: Column(
+              children: [
+                for (final item in map[key]!)
+                  TransactionItem(transaction: item, showType: 'group',),
+              ],
+            ),
           ),
         ),
       ));
@@ -565,36 +594,45 @@ class _Transaction extends State<Transaction> with TickerProviderStateMixin, Aut
                               )
                           ),
                           Material(
+                            color: Colors.transparent,
                             child: Container(
-                              constraints: BoxConstraints(maxWidth: 155),
-                              height: 30,
-                              margin: const EdgeInsets.only(bottom: 3.0),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).scaffoldBackgroundColor,
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                                padding: const EdgeInsets.symmetric(horizontal: 5.0),
-                                child: InkWell(
-                                  onTap: () {
-                                    _selectWallet(context);
-                                  },
-                                  child: Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      _wallet.id == 0 ?  Icon(Icons.language_outlined, color: Colors.green,) : CircleAvatar(
-                                        backgroundColor: Colors.transparent,
-                                        child: CustomIcon(iconPath: _wallet.icon, size: 40),
+                              constraints: const BoxConstraints(maxWidth: 185),
+                              height: 32,
+                              margin: const EdgeInsets.only(bottom: 4.0),
+                              decoration: BoxDecoration(
+                                color: Theme.of(context).cardColor,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Theme.of(context).dividerColor),
+                              ),
+                              padding: const EdgeInsets.symmetric(horizontal: 10.0),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(20),
+                                onTap: () {
+                                  _selectWallet(context);
+                                },
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    _wallet.id == 0
+                                        ? const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFF0D9488), size: 17)
+                                        : SizedBox(
+                                            width: 18,
+                                            height: 18,
+                                            child: CustomIcon(iconPath: _wallet.icon, size: 18),
+                                          ),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        Utils.translateWalletName(context, _wallet.name),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                                       ),
-                                      Flexible(
-                                        child:FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(Utils.translateWalletName(context, _wallet.name)),
-                                        ),
-                                      ),
-                                      Icon(Icons.arrow_drop_down_sharp, color: Colors.grey,),
-                                    ],
-                                  ),
+                                    ),
+                                    const SizedBox(width: 2),
+                                    const Icon(Icons.keyboard_arrow_down_rounded, color: Colors.grey, size: 18),
+                                  ],
                                 ),
                               ),
                             ),

@@ -22,7 +22,12 @@ class QuickAddPreset {
 }
 
 class QuickAddWidget extends StatefulWidget {
-  const QuickAddWidget({super.key});
+  final bool compactPadding;
+
+  const QuickAddWidget({
+    super.key,
+    this.compactPadding = false,
+  });
 
   @override
   State<QuickAddWidget> createState() => _QuickAddWidgetState();
@@ -348,34 +353,47 @@ class _QuickAddWidgetState extends State<QuickAddWidget> {
   }
 
   Widget _buildDefaultButton(String title, String icon, double amount, String type, String prefKey, Color color, {String? originalName}) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     return Container(
-      width: 85,
-      margin: const EdgeInsets.only(right: 12),
+      width: 92,
+      margin: const EdgeInsets.only(right: 10),
       child: GestureDetector(
         onTap: () => _addQuickTransactionFromDefault(originalName ?? title, amount, type, icon),
         onLongPress: () => _editAmountDialog(title, amount, prefKey),
         child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
           decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.1),
+            color: Theme.of(context).cardColor,
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: color.withValues(alpha: 0.3)),
+            border: Border.all(
+              color: isDark ? const Color(0xFF1E293B) : const Color(0xFFE2E8F0),
+            ),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(icon, style: const TextStyle(fontSize: 28)),
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Text(icon, style: const TextStyle(fontSize: 20)),
+              ),
               const SizedBox(height: 6),
               Text(
                 title,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Theme.of(context).textTheme.bodyLarge?.color),
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12.5, color: Theme.of(context).textTheme.bodyLarge?.color),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1),
               Text(
                 Utils.currencyFormatShort(amount),
-                style: TextStyle(fontSize: 12, color: Theme.of(context).textTheme.bodySmall?.color?.withValues(alpha: 0.7)),
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: color),
               ),
             ],
           ),
@@ -480,24 +498,35 @@ class _QuickAddWidgetState extends State<QuickAddWidget> {
     context.watch<CurrencyProvider>();
     final s = S.of(context);
     return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
+      margin: widget.compactPadding
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(horizontal: 10.0, vertical: 8.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            s.get('quick_add') ?? 'Thêm nhanh',
-            style: const TextStyle(fontSize: 13.0, fontWeight: FontWeight.bold, color: Colors.grey),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                s.get('quick_add') ?? 'Ghi chép nhanh 1 chạm',
+                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+              ),
+              Text(
+                'Nhấn giữ để sửa mệnh giá',
+                style: TextStyle(fontSize: 11.5, color: Colors.grey.shade500),
+              ),
+            ],
           ),
           const SizedBox(height: 10.0),
           SizedBox(
-            height: 100, // Fixed height for horizontal list
+            height: 98,
             child: ListView(
               scrollDirection: Axis.horizontal,
               clipBehavior: Clip.none,
               children: [
-                _buildDefaultButton(s.get('food') ?? 'Ăn uống', '🍜', _foodAmount, 'expense', 'qa_food', Colors.orange, originalName: 'Ăn uống'),
-                _buildDefaultButton(s.get('coffee') ?? 'Cafe', '☕', _cafeAmount, 'expense', 'qa_cafe', Colors.brown, originalName: 'Cafe'),
-                _buildDefaultButton(s.get('transport') ?? 'Đi lại', '🚗', _transportAmount, 'expense', 'qa_transport', Colors.blue, originalName: 'Đi lại'),
+                _buildDefaultButton(s.get('food') ?? 'Ăn uống', '🍜', _foodAmount, 'expense', 'qa_food', const Color(0xFFD97706), originalName: 'Ăn uống'),
+                _buildDefaultButton(s.get('coffee') ?? 'Cafe', '☕', _cafeAmount, 'expense', 'qa_cafe', const Color(0xFF0D9488), originalName: 'Cafe'),
+                _buildDefaultButton(s.get('transport') ?? 'Đi lại', '🚗', _transportAmount, 'expense', 'qa_transport', const Color(0xFF0284C7), originalName: 'Đi lại'),
                 for (var i = 0; i < _customPresets.length; i++)
                   _buildCustomListItem(_customPresets[i], i),
                 _buildAddWidgetButton(),

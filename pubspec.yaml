@@ -91,6 +91,7 @@ flutter:
   assets:
     - assets/images/
     - assets/images/icons/
+    - assets/images/islands/
     - assets/models/
 
   # The following line ensures that the Material Icons font is

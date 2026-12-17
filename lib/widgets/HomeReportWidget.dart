@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
+import 'package:onemorecoin/utils/app_localizations.dart';
+import 'package:onemorecoin/utils/currency_provider.dart';
+import 'package:onemorecoin/utils/theme_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:slide_switcher/slide_switcher.dart';
 import 'package:syncfusion_flutter_charts/charts.dart';
 
 import '../Objects/ShowType.dart';
@@ -11,12 +13,13 @@ import '../model/TransactionModel.dart';
 import '../utils/MyDateUtils.dart';
 import '../utils/Utils.dart';
 import '../widgets/CustomIcon.dart';
-import 'package:onemorecoin/utils/app_localizations.dart';
-import 'package:onemorecoin/utils/currency_provider.dart';
 
 class HomeReportWidget extends StatefulWidget {
+  final bool zeroHorizontalMargin;
 
-  const HomeReportWidget({super.key,
+  const HomeReportWidget({
+    super.key,
+    this.zeroHorizontalMargin = false,
   });
 
   @override
@@ -24,7 +27,7 @@ class HomeReportWidget extends StatefulWidget {
 }
 
 class _HomeReportWidgetState extends State<HomeReportWidget> {
-  int chartType = 0;
+  int chartType = 0; // 0: Tuần, 1: Tháng
   List<TabTransaction> listTab = [];
   int totalTab = 20;
   double totalSpent = 0;
@@ -38,135 +41,134 @@ class _HomeReportWidgetState extends State<HomeReportWidget> {
   @override
   void initState() {
     super.initState();
-    List<TabTransaction> ls = Utils.getListTabShowTypeTransaction(ShowType.week, totalTab);
-    // ls.removeLast();
+    final ls = Utils.getListTabShowTypeTransaction(ShowType.week, totalTab);
     listTab = [ls[ls.length - 3], ls[ls.length - 2]];
-
   }
 
-  void _generateListTab(int index){
-    if (index == 0) {
-      List<TabTransaction> ls = Utils.getListTabShowTypeTransaction(ShowType.week, totalTab);
-      // ls.removeLast();
-      ls = [ls[ls.length - 3], ls[ls.length - 2]];
-      setState(() {
-        chartType = 0;
-        listTab = ls;
-        // chartData = _generateChartData(transactions);
-      });
-    }
-
-    if(index == 1){
-      List<TabTransaction> ls = Utils.getListTabShowTypeTransaction(ShowType.month, totalTab);
-      // ls.removeLast();
-      ls = [ls[ls.length - 3], ls[ls.length - 2]];
-      setState(() {
-        chartType = 1;
-        listTab = ls;
-        // chartData = _generateChartData(transactions);
-      });
-    }
-
+  void _generateListTab(int index) {
+    if (index == chartType) return;
+    final ls = Utils.getListTabShowTypeTransaction(
+      index == 0 ? ShowType.week : ShowType.month,
+      totalTab,
+    );
+    setState(() {
+      chartType = index;
+      listTab = [ls[ls.length - 3], ls[ls.length - 2]];
+    });
   }
 
-  List<ChartData> _generateChartData(List<TransactionModel> transactions ) {
+  List<ChartData> _generateChartData(List<TransactionModel> transactions) {
     mostGroupExpense = {};
     for (final item in listTab) {
       item.transactions.clear();
     }
-    transLoop:
-    for(var tran in transactions){
+    for (final tran in transactions) {
       final dt = tran.parsedDate;
       if (dt == null) continue;
-      tabLoop:
-      for(var tab in listTab){
-        if(tab.isAll){
+      for (final tab in listTab) {
+        if (tab.isAll) {
           tab.transactions.add(tran);
-          break tabLoop;
+          break;
         }
-        if(tab.isFuture){
-          if(MyDateUtils.isAfter(dt, tab.from)){
+        if (tab.isFuture) {
+          if (MyDateUtils.isAfter(dt, tab.from)) {
             tab.transactions.add(tran);
-            break tabLoop;
+            break;
           }
-        }
-        else{
-          if(MyDateUtils.isBetween(dt, tab.from, tab.to)){
+        } else {
+          if (MyDateUtils.isBetween(dt, tab.from, tab.to)) {
             tab.transactions.add(tran);
-            break tabLoop;
+            break;
           }
         }
       }
     }
 
-    List<ChartData> chartData = [];
+    final result = <ChartData>[];
     for (final tab in listTab) {
       double expense = 0;
       double income = 0;
-      for(final item in tab.transactions){
-        if(item.type == "expense"){
-          expense += item.amount!;
-        }else{
-          income += item.amount!;
+      for (final item in tab.transactions) {
+        if (item.type == 'expense') {
+          expense += item.amount ?? 0;
+        } else {
+          income += item.amount ?? 0;
         }
       }
       if (CurrencyProvider.currentCurrency == 'USD') {
-        chartData.add(ChartData(Utils.translateTabName(context, tab.name), expense / 26294.0, income / 26294.0, expense, income));
+        result.add(ChartData(
+          Utils.translateTabName(context, tab.name),
+          expense / 26294.0,
+          income / 26294.0,
+          expense,
+          income,
+        ));
       } else {
-        chartData.add(ChartData(Utils.translateTabName(context, tab.name), expense, income, expense, income));
+        result.add(ChartData(
+          Utils.translateTabName(context, tab.name),
+          expense,
+          income,
+          expense,
+          income,
+        ));
       }
     }
 
-    ////// tìm nhóm chi nhiều nhất //////
     Map<int, double> mostExpenseByGroup = {};
     if (listTab.isNotEmpty && listTab.last.transactions.isNotEmpty) {
-      for(final item in listTab.last.transactions){
-        if(item.type == "expense"){
-          if(mostExpenseByGroup.containsKey(item.groupId)){
-            mostExpenseByGroup[item.groupId] = mostExpenseByGroup[item.groupId]! + item.amount!;
-          }
-          else{
-            mostExpenseByGroup[item.groupId] = item.amount!;
-          }
+      for (final item in listTab.last.transactions) {
+        if (item.type == 'expense') {
+          mostExpenseByGroup[item.groupId] =
+              (mostExpenseByGroup[item.groupId] ?? 0) + (item.amount ?? 0);
         }
       }
     }
     mostExpenseByGroup = Map.fromEntries(
-        mostExpenseByGroup.entries.toList()..sort((e1, e2) => e2.value.compareTo(e1.value)));
+      mostExpenseByGroup.entries.toList()
+        ..sort((e1, e2) => e2.value.compareTo(e1.value)),
+    );
 
-    if(mostExpenseByGroup.isNotEmpty){
-      for(final key in mostExpenseByGroup.keys){
-        if(mostGroupExpense.length == limitMostGroupExpense){
-          break;
-        }
-        mostGroupExpense[context.read<GroupModelProxy>().getById(key)] = mostExpenseByGroup[key]!;
+    if (mostExpenseByGroup.isNotEmpty) {
+      for (final key in mostExpenseByGroup.keys) {
+        if (mostGroupExpense.length == limitMostGroupExpense) break;
+        mostGroupExpense[context.read<GroupModelProxy>().getById(key)] =
+            mostExpenseByGroup[key]!;
       }
     }
-    /////////////////////////////////////////////
 
-    if (chartData.isNotEmpty) {
-      totalSpent = chartData.last.rawExpense;
-      if(chartData.length < 2 || chartData[chartData.length - 2].expense == 0){
-        percent = 100;
-      }else{
-        percent = double.parse(((chartData.last.expense - chartData[chartData.length - 2].expense) / chartData[chartData.length - 2].expense).toStringAsFixed(3)) * 100;
+    if (result.isNotEmpty) {
+      totalSpent = result.last.rawExpense;
+      if (result.length < 2 || result[result.length - 2].expense == 0) {
+        percent = totalSpent > 0 ? 100 : 0;
+      } else {
+        percent = double.parse(
+              ((result.last.expense - result[result.length - 2].expense) /
+                      result[result.length - 2].expense)
+                  .toStringAsFixed(3),
+            ) *
+            100;
       }
     } else {
       totalSpent = 0;
       percent = 0;
     }
-    
-    return chartData.reversed.toList();
+
+    return result.reversed.toList();
   }
 
   @override
   Widget build(BuildContext context) {
+    final s = S.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final borderCol = isDark ? AppPalette.darkBorder : AppPalette.lightBorder;
+    final subCol =
+        isDark ? AppPalette.textSecondaryDark : AppPalette.textSecondaryLight;
+
     final groupsLen = context.watch<GroupModelProxy>().getAll().length;
     transactions = context.watch<TransactionModelProxy>().getAll();
-    final lang = S.of(context).languageCode;
+    final lang = s.languageCode;
     final curr = CurrencyProvider.currentCurrency;
 
-    // Memoize dữ liệu đồ thị: chỉ tính toán lại khi danh sách giao dịch, tab, tiền tệ hoặc ngôn ngữ thay đổi
     final nextRevision = Object.hash(
       transactions.length,
       transactions.isEmpty ? '' : transactions.first.id,
@@ -181,233 +183,282 @@ class _HomeReportWidgetState extends State<HomeReportWidget> {
       chartData = _generateChartData(transactions);
     }
 
+    final trendDown = percent <= 0;
+    final trendColor = trendDown ? AppPalette.income : AppPalette.expense;
+
     return Container(
-      margin: const EdgeInsets.symmetric( horizontal: 10.0),
-      padding: const EdgeInsets.all(10.0),
+      margin: widget.zeroHorizontalMargin
+          ? EdgeInsets.zero
+          : const EdgeInsets.symmetric(horizontal: 16.0),
+      padding: const EdgeInsets.all(16.0),
       decoration: BoxDecoration(
         color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.circular(10.0),
+        borderRadius: BorderRadius.circular(20.0),
+        border: Border.all(color: borderCol),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          LayoutBuilder(
-              builder: (BuildContext context, BoxConstraints constraints) {
-                return SlideSwitcher(
-                  onSelect: (int index) => _generateListTab(index),
-                  containerColor: Theme.of(context).scaffoldBackgroundColor,
-                  slidersColors: [Theme.of(context).cardColor],
-                  containerBorderRadius: 5,
-                  indents: 3,
-                  containerHeight: 30,
-                  containerWight: constraints.maxWidth - 60,
+          // Header: Tổng chi kỳ này + Nút chuyển đổi Tuần / Tháng tinh gọn
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(S.of(context).get('week') ?? "Tuần",
-                      style: TextStyle(
-                        color: chartType == 0 ? Theme.of(context).textTheme.bodyLarge?.color : Colors.grey,
+                    Text(
+                      chartType == 0
+                          ? (s.get('total_spent_this_week') ?? 'Đã chi tuần này')
+                          : (s.get('total_spent_this_month') ?? 'Đã chi tháng này'),
+                      style: TextStyle(fontSize: 12.5, color: subCol),
+                    ),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        Utils.currencyFormat(totalSpent),
+                        style: const TextStyle(
+                          fontSize: 21,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
-                    Text(S.of(context).get('month') ?? "Tháng",
-                      style: TextStyle(
-                        color: chartType == 1 ? Theme.of(context).textTheme.bodyLarge?.color : Colors.grey,
+                    if (percent != 0) ...[
+                      const SizedBox(height: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: trendColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              trendDown
+                                  ? Icons.trending_down_rounded
+                                  : Icons.trending_up_rounded,
+                              size: 13,
+                              color: trendColor,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '${percent.abs().toStringAsFixed(1)}% so với kỳ trước',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: trendColor,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
-                );
-              }
-          ),
-          Container(
-            margin: const EdgeInsets.only(top: 10.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(Utils.currencyFormat(totalSpent),
-                  style: TextStyle(
-                    fontSize: 20.0,
-                    fontWeight: FontWeight.bold,
-                  ),
                 ),
-                Row(
+              ),
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(chartType == 0 ? (S.of(context).get('total_spent_this_week') ?? "Tổng đã chi tuần này") : (S.of(context).get('total_spent_this_month') ?? "Tổng đã chi tháng này"),
-                      style: const TextStyle(
-                        fontSize: 13.0,
-                        color: Colors.grey,
-                      ),
-                    ),
-                    Container(
-                        child: percent < 0 ?
-                            Icon(Icons.arrow_drop_down, color: Colors.green)
-                            : Icon(Icons.arrow_drop_up, color: Colors.red)
-                    ),
-                    Text("$percent%",
-                      style: TextStyle(
-                        fontSize: 13.0,
-                        color: percent < 0 ? Colors.green : Colors.red,
-                      ),
-                    ),
-
+                    _buildPeriodPill(0, s.get('week') ?? 'Tuần'),
+                    _buildPeriodPill(1, s.get('month') ?? 'Tháng'),
                   ],
-                )
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
+          const SizedBox(height: 12),
+
           RepaintBoundary(
-            child: Container(
-              margin: const EdgeInsets.only(top: 10.0),
+            child: SizedBox(
+              height: 215,
               child: SfCartesianChart(
-                // zoomPanBehavior: ZoomPanBehavior(
-                //   enablePanning: true,
-                // ),
-                primaryXAxis: const CategoryAxis(
-                  majorGridLines: MajorGridLines(width: 0),
-                  // initialZoomFactor: 0.1,
+                plotAreaBorderWidth: 0,
+                primaryXAxis: CategoryAxis(
+                  majorGridLines: const MajorGridLines(width: 0),
+                  axisLine: AxisLine(color: borderCol),
+                  labelStyle: TextStyle(fontSize: 11.5, color: subCol),
                 ),
                 primaryYAxis: NumericAxis(
-                  // opposedPosition: true,
                   axisLine: const AxisLine(width: 0),
-                  numberFormat: CurrencyProvider.currentCurrency == 'USD' 
-                      ? NumberFormat.compactCurrency(symbol: '\$', decimalDigits: 0) 
+                  numberFormat: CurrencyProvider.currentCurrency == 'USD'
+                      ? NumberFormat.compactCurrency(
+                          symbol: '\$',
+                          decimalDigits: 0,
+                        )
                       : NumberFormat.compact(locale: 'vi'),
                   majorTickLines: const MajorTickLines(size: 0),
-                  majorGridLines: const MajorGridLines(width: 0),
+                  majorGridLines: MajorGridLines(
+                    width: 0.8,
+                    color: borderCol,
+                    dashArray: const <double>[4, 4],
+                  ),
+                  labelStyle: TextStyle(fontSize: 11, color: subCol),
                   minimum: 0,
                 ),
-                legend: const Legend(
+                legend: Legend(
                   isVisible: true,
                   position: LegendPosition.bottom,
-                  // Legend will be placed at the bottom
                   overflowMode: LegendItemOverflowMode.wrap,
-                  // To place legend items in multiple rows
                   alignment: ChartAlignment.center,
-                  // To align the legend at center
-                  itemPadding: 10,
-                  // Padding between each legend item
+                  itemPadding: 14,
                   toggleSeriesVisibility: true,
-                  // To show/hide series on legend click
-                  // Spacing between columns
-                  textStyle: TextStyle(
-                    fontSize: 13.0,
-                    fontWeight: FontWeight.normal,
-                  ),
+                  textStyle: TextStyle(fontSize: 12, color: subCol),
                 ),
                 series: <CartesianSeries<ChartData, String>>[
                   ColumnSeries<ChartData, String>(
-                      legendItemText: S.of(context).get('income_item') ?? "Khoản thu",
-                      dataSource:  chartData,
-                      xValueMapper: (ChartData data, _) => data.x,
-                      yValueMapper: (ChartData data, _) => data.income,
-                      color: Colors.green,
-                      // Width of the columns
-                      width: 0.8,
-                      // Spacing between the columns
-                      spacing: 0.2,
-                      animationDuration: 0,
-                      dataLabelSettings: DataLabelSettings(
-                        isVisible: true,
-                        labelAlignment: ChartDataLabelAlignment.outer,
-                        textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                        builder: (dynamic data, dynamic point, dynamic series, int pointIndex, int seriesIndex) {
-                          final chartItem = data as ChartData;
-                          if (chartItem.rawIncome == 0) return const SizedBox.shrink();
-                          return Text(
-                            Utils.currencyFormat(chartItem.rawIncome),
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.green),
-                          );
-                        },
-                      ),
-                  ),
-                  ColumnSeries<ChartData, String>(
-                    legendItemText: S.of(context).get('expense_item') ?? "Khoản chi",
-                    dataSource:  chartData,
+                    legendItemText: s.get('income_item') ?? 'Khoản thu',
+                    dataSource: chartData,
                     xValueMapper: (ChartData data, _) => data.x,
-                    yValueMapper: (ChartData data, _) => data.expense,
-                    color: Colors.red,
-                    // Width of the columns
-                    width: 0.8,
-                    // Spacing between the columns
-                    spacing: 0.2,
+                    yValueMapper: (ChartData data, _) => data.income,
+                    color: AppPalette.income,
+                    width: 0.55,
+                    spacing: 0.18,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(6),
+                    ),
                     animationDuration: 0,
                     dataLabelSettings: DataLabelSettings(
                       isVisible: true,
                       labelAlignment: ChartDataLabelAlignment.outer,
-                      textStyle: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-                      builder: (dynamic data, dynamic point, dynamic series, int pointIndex, int seriesIndex) {
-                        final chartItem = data as ChartData;
-                        if (chartItem.rawExpense == 0) return const SizedBox.shrink();
+                      builder: (dynamic data, _, __, ___, ____) {
+                        final item = data as ChartData;
+                        if (item.rawIncome == 0) return const SizedBox.shrink();
                         return Text(
-                          Utils.currencyFormat(chartItem.rawExpense),
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.red),
+                          Utils.currencyFormatShort(item.rawIncome),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppPalette.income,
+                          ),
                         );
                       },
                     ),
                   ),
-                  // SplineSeries<ChartData, String>(
-                  //   dataSource:  chartData,
-                  //   splineType: SplineType.cardinal,
-                  //   xValueMapper: (ChartData data, _) => data.x,
-                  //   yValueMapper: (ChartData data, _) => ((data.income - data.expense) / data.income * 100)  * data.income,
-                  //
-                  //   color: Colors.blueAccent,
-                  //   width: 0.8,
-                  //   // Spacing between the columns
-                  //   animationDuration: 0,
-                  //   // Width of the columns
-                  // ),
-                ]
+                  ColumnSeries<ChartData, String>(
+                    legendItemText: s.get('expense_item') ?? 'Khoản chi',
+                    dataSource: chartData,
+                    xValueMapper: (ChartData data, _) => data.x,
+                    yValueMapper: (ChartData data, _) => data.expense,
+                    color: AppPalette.expense,
+                    width: 0.55,
+                    spacing: 0.18,
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(6),
+                    ),
+                    animationDuration: 0,
+                    dataLabelSettings: DataLabelSettings(
+                      isVisible: true,
+                      labelAlignment: ChartDataLabelAlignment.outer,
+                      builder: (dynamic data, _, __, ___, ____) {
+                        final item = data as ChartData;
+                        if (item.rawExpense == 0) {
+                          return const SizedBox.shrink();
+                        }
+                        return Text(
+                          Utils.currencyFormatShort(item.rawExpense),
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppPalette.expense,
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
-          Container(
-            margin: const EdgeInsets.only(top: 10.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(chartType == 0 ? (S.of(context).get('most_spent_group_in_week') ?? "Nhóm chi nhiều nhất trong tuần") : (S.of(context).get('most_spent_group_in_month') ?? "Nhóm chi nhiều nhất trong tháng"),
-                  style: const TextStyle(
-                    fontSize: 16.0,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                if(mostGroupExpense.isNotEmpty)
-                  for(final item in mostGroupExpense.entries)
-                    ListTile(
-                      leading: CircleAvatar(
-                        backgroundColor: Colors.transparent,
-                        radius: 20.0,
-                        child: CustomIcon(iconPath: item.key.icon, size: 40),
+
+          if (mostGroupExpense.isNotEmpty) ...[
+            Divider(height: 20, color: borderCol),
+            Text(
+              chartType == 0
+                  ? (s.get('most_spent_group_in_week') ??
+                      'Nhóm chi nhiều nhất tuần này')
+                  : (s.get('most_spent_group_in_month') ??
+                      'Nhóm chi nhiều nhất tháng này'),
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            for (final entry in mostGroupExpense.entries)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: AppPalette.expense.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(10),
                       ),
-                      title: Text(Utils.translateGroupName(context, item.key.name),
-                        style: TextStyle(
-                          fontSize: 13.0,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      child: Center(
+                        child: CustomIcon(iconPath: entry.key.icon, size: 24),
                       ),
-                      trailing: Text("-${Utils.currencyFormat(item.value)}",
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        Utils.translateGroupName(context, entry.key.name),
                         style: const TextStyle(
-                          fontSize: 13.0,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.red,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                if(!mostGroupExpense.isNotEmpty)
-                  Container(
-                    padding: const EdgeInsets.symmetric(vertical: 10.0),
-                    margin: const EdgeInsets.only(top: 10.0),
-                    child: Center(
-                      child: Text(S.of(context).get('most_spent_group_empty') ?? "Nhóm chi tiêu nhiều nhất sẽ được hiển thị ở đây!",
-                        style: const TextStyle(
-                          fontSize: 13.0,
-                          fontWeight: FontWeight.normal,
-                          color: Colors.grey,
-                        ),
+                    Text(
+                      '-${Utils.currencyFormat(entry.value)}',
+                      style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w700,
+                        color: AppPalette.expense,
                       ),
-                    )
-                  ),
-              ],
-            ),
-          ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
         ],
+      ),
+    );
+  }
+
+  Widget _buildPeriodPill(int index, String label) {
+    final active = chartType == index;
+    return GestureDetector(
+      onTap: () => _generateListTab(index),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: active ? AppPalette.primary : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w700,
+            color: active ? Colors.white : Colors.grey.shade600,
+          ),
+        ),
       ),
     );
   }
@@ -421,4 +472,3 @@ class ChartData {
   final double rawExpense;
   final double rawIncome;
 }
-

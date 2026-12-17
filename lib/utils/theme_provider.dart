@@ -1,6 +1,37 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class AppPalette {
+  // Primary Aqua-Pastel Brand (Inspired by Reference Design System)
+  static const Color primary = Color(0xFF5BC0CB);
+  static const Color primaryDark = Color(0xFF3E9FA9);
+  static const Color primarySoft = Color(0xFFECFAFB);
+  static const Color mintSurface = Color(0xFFDDF4F6);
+  static const Color mintBorder = Color(0xFF9FE0E8);
+  static const Color fabSlate = Color(0xFF3E5C6B);
+
+  // Neutral Surfaces
+  static const Color lightBg = Color(0xFFF7FAF9);
+  static const Color lightCard = Color(0xFFFFFFFF);
+  static const Color lightBorder = Color(0xFFE5EEF0);
+  static const Color darkBg = Color(0xFF0E1722);
+  static const Color darkCard = Color(0xFF162332);
+  static const Color darkBorder = Color(0xFF243548);
+
+  // Text Colors
+  static const Color textPrimaryLight = Color(0xFF1E293B);
+  static const Color textSecondaryLight = Color(0xFF64748B);
+  static const Color textPrimaryDark = Color(0xFFF8FAFC);
+  static const Color textSecondaryDark = Color(0xFF94A3B8);
+
+  // Semantic Financial Accents
+  static const Color income = Color(0xFF38A169);
+  static const Color expense = Color(0xFFE56B6F);
+  static const Color warning = Color(0xFFF59E0B);
+  static const Color aiAccent = Color(0xFF5BC0CB);
+  static const Color info = Color(0xFF3B82F6);
+}
+
 class ThemeProvider extends ChangeNotifier {
   bool _isDarkMode = false;
 
@@ -25,85 +56,153 @@ class ThemeProvider extends ChangeNotifier {
 
   ThemeData get themeData => _isDarkMode ? _darkTheme : _lightTheme;
 
-  // ── Light Theme ──
+  // ── Light Theme (Aqua-Pastel Minimalist) ──
   static final ThemeData _lightTheme = ThemeData(
+    useMaterial3: true,
     brightness: Brightness.light,
-    primarySwatch: Colors.blue,
-    scaffoldBackgroundColor: Colors.grey[100],
-    cardColor: Colors.white,
-    dividerColor: Colors.grey[300],
-    colorScheme: ColorScheme.light(
-      primary: Colors.blue,
-      secondary: Colors.blueAccent,
-      surface: Colors.white,
-      onSurface: Colors.black87,
-      surfaceContainerHighest: Colors.blue.shade50,
+    primaryColor: AppPalette.primary,
+    scaffoldBackgroundColor: AppPalette.lightBg,
+    cardColor: AppPalette.lightCard,
+    dividerColor: AppPalette.lightBorder,
+    colorScheme: const ColorScheme.light(
+      primary: AppPalette.primary,
+      secondary: AppPalette.fabSlate,
+      surface: AppPalette.lightCard,
+      onSurface: AppPalette.textPrimaryLight,
+      surfaceContainerHighest: Color(0xFFEEF6F7),
     ),
-    appBarTheme: AppBarTheme(
-      backgroundColor: Colors.grey[100],
-      foregroundColor: Colors.black87,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: AppPalette.lightBg,
+      surfaceTintColor: Colors.transparent,
+      foregroundColor: AppPalette.textPrimaryLight,
       elevation: 0,
-      iconTheme: const IconThemeData(color: Colors.black87),
+      centerTitle: false,
+      iconTheme: IconThemeData(color: AppPalette.textPrimaryLight),
+      titleTextStyle: TextStyle(
+        color: AppPalette.textPrimaryLight,
+        fontSize: 19,
+        fontWeight: FontWeight.w700,
+      ),
     ),
-    bottomAppBarTheme: BottomAppBarThemeData(
-      color: Colors.blue[50],
+    bottomAppBarTheme: const BottomAppBarThemeData(
+      color: AppPalette.lightCard,
+      surfaceTintColor: Colors.transparent,
     ),
-    iconTheme: const IconThemeData(color: Colors.black87),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: AppPalette.primaryDark,
+      unselectedLabelColor: AppPalette.textSecondaryLight,
+      indicatorColor: AppPalette.primary,
+      dividerColor: Colors.transparent,
+      labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+      unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+    ),
+    iconTheme: const IconThemeData(color: AppPalette.textPrimaryLight),
     listTileTheme: const ListTileThemeData(
-      iconColor: Colors.grey,
+      iconColor: AppPalette.textSecondaryLight,
     ),
     textTheme: const TextTheme(
-      bodyLarge: TextStyle(color: Colors.black87),
-      bodyMedium: TextStyle(color: Colors.black87),
-      bodySmall: TextStyle(color: Colors.grey),
-      titleLarge: TextStyle(color: Colors.black87, fontWeight: FontWeight.bold),
-      titleMedium: TextStyle(color: Colors.black87),
+      bodyLarge: TextStyle(color: AppPalette.textPrimaryLight),
+      bodyMedium: TextStyle(color: AppPalette.textPrimaryLight),
+      bodySmall: TextStyle(color: AppPalette.textSecondaryLight),
+      titleLarge: TextStyle(
+        color: AppPalette.textPrimaryLight,
+        fontWeight: FontWeight.w700,
+      ),
+      titleMedium: TextStyle(
+        color: AppPalette.textPrimaryLight,
+        fontWeight: FontWeight.w600,
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      border: const OutlineInputBorder(),
-      labelStyle: TextStyle(color: Colors.grey[700]),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: AppPalette.lightBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: AppPalette.lightBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: AppPalette.primary, width: 1.6),
+      ),
+      labelStyle: const TextStyle(color: AppPalette.textSecondaryLight),
     ),
     visualDensity: VisualDensity.adaptivePlatformDensity,
   );
 
-  // ── Dark Theme ──
+  // ── Dark Theme (Deep Ocean Slate) ──
   static final ThemeData _darkTheme = ThemeData(
+    useMaterial3: true,
     brightness: Brightness.dark,
-    primarySwatch: Colors.blue,
-    scaffoldBackgroundColor: const Color(0xFF121212),
-    cardColor: const Color(0xFF1E1E1E),
-    dividerColor: Colors.grey[800],
-    colorScheme: ColorScheme.dark(
-      primary: Colors.blue.shade300,
-      secondary: Colors.blueAccent.shade100,
-      surface: const Color(0xFF1E1E1E),
-      onSurface: Colors.white,
-      surfaceContainerHighest: const Color(0xFF2C2C2C),
+    primaryColor: AppPalette.primary,
+    scaffoldBackgroundColor: AppPalette.darkBg,
+    cardColor: AppPalette.darkCard,
+    dividerColor: AppPalette.darkBorder,
+    colorScheme: const ColorScheme.dark(
+      primary: Color(0xFF6CD1DC),
+      secondary: Color(0xFF94BAC8),
+      surface: AppPalette.darkCard,
+      onSurface: AppPalette.textPrimaryDark,
+      surfaceContainerHighest: Color(0xFF1F3044),
     ),
     appBarTheme: const AppBarTheme(
-      backgroundColor: Color(0xFF121212),
-      foregroundColor: Colors.white,
+      backgroundColor: AppPalette.darkBg,
+      surfaceTintColor: Colors.transparent,
+      foregroundColor: AppPalette.textPrimaryDark,
       elevation: 0,
-      iconTheme: IconThemeData(color: Colors.white),
+      centerTitle: false,
+      iconTheme: IconThemeData(color: AppPalette.textPrimaryDark),
+      titleTextStyle: TextStyle(
+        color: AppPalette.textPrimaryDark,
+        fontSize: 19,
+        fontWeight: FontWeight.w700,
+      ),
     ),
     bottomAppBarTheme: const BottomAppBarThemeData(
-      color: Color(0xFF1E1E1E),
+      color: AppPalette.darkCard,
+      surfaceTintColor: Colors.transparent,
     ),
-    iconTheme: const IconThemeData(color: Colors.white70),
+    tabBarTheme: const TabBarThemeData(
+      labelColor: Color(0xFF6CD1DC),
+      unselectedLabelColor: AppPalette.textSecondaryDark,
+      indicatorColor: Color(0xFF6CD1DC),
+      dividerColor: Colors.transparent,
+      labelStyle: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5),
+      unselectedLabelStyle: TextStyle(fontWeight: FontWeight.w500, fontSize: 13.5),
+    ),
+    iconTheme: const IconThemeData(color: AppPalette.textPrimaryDark),
     listTileTheme: const ListTileThemeData(
-      iconColor: Colors.grey,
-      textColor: Colors.white,
+      iconColor: AppPalette.textSecondaryDark,
+      textColor: AppPalette.textPrimaryDark,
     ),
     textTheme: const TextTheme(
-      bodyLarge: TextStyle(color: Colors.white),
-      bodyMedium: TextStyle(color: Colors.white),
-      bodySmall: TextStyle(color: Colors.grey),
-      titleLarge: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-      titleMedium: TextStyle(color: Colors.white),
+      bodyLarge: TextStyle(color: AppPalette.textPrimaryDark),
+      bodyMedium: TextStyle(color: AppPalette.textPrimaryDark),
+      bodySmall: TextStyle(color: AppPalette.textSecondaryDark),
+      titleLarge: TextStyle(
+        color: AppPalette.textPrimaryDark,
+        fontWeight: FontWeight.w700,
+      ),
+      titleMedium: TextStyle(
+        color: AppPalette.textPrimaryDark,
+        fontWeight: FontWeight.w600,
+      ),
     ),
-    inputDecorationTheme: const InputDecorationTheme(
-      border: OutlineInputBorder(),
-      labelStyle: TextStyle(color: Colors.grey),
+    inputDecorationTheme: InputDecorationTheme(
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: AppPalette.darkBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: AppPalette.darkBorder),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: const BorderSide(color: Color(0xFF6CD1DC), width: 1.6),
+      ),
+      labelStyle: const TextStyle(color: AppPalette.textSecondaryDark),
     ),
     visualDensity: VisualDensity.adaptivePlatformDensity,
   );

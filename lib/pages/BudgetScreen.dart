@@ -69,20 +69,21 @@ class _BudgetScreenState extends State<BudgetScreen> {
                             ),
                           ),
                           Container(
-                            margin: const EdgeInsets.only(top: 10),
-                            width: 200,
-                            child: ElevatedButton(
+                            margin: const EdgeInsets.only(top: 14),
+                            width: 210,
+                            child: ElevatedButton.icon(
                                 style: ElevatedButton.styleFrom(
-                                  backgroundColor: Theme.of(context).brightness == Brightness.dark ? Colors.green.shade700 : Colors.green,
+                                  backgroundColor: const Color(0xFF0D9488),
                                   foregroundColor: Colors.white,
-                                  padding: const EdgeInsets.symmetric(vertical: 12),
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 16),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                                   elevation: 0,
                                 ),
+                                icon: const Icon(Icons.add_rounded, size: 18),
                                 onPressed: () {
                                   showBudgetPage(context, budgetModel: null);
                                 },
-                                child: Text(S.of(context).get('create_budget') ?? "TẠO NGÂN SÁCH", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold))
+                                label: Text(S.of(context).get('create_budget') ?? "Tạo ngân sách", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold))
                             ),
                           )
                         ],
@@ -100,18 +101,19 @@ class _BudgetScreenState extends State<BudgetScreen> {
         const SizedBox(height: 10),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
-          child: ElevatedButton(
+          child: ElevatedButton.icon(
               style: ElevatedButton.styleFrom(
-                backgroundColor: Theme.of(context).brightness == Brightness.dark ? Colors.green.shade700 : Colors.green.shade600,
+                backgroundColor: const Color(0xFF0D9488),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                 elevation: 0,
               ),
+              icon: const Icon(Icons.add_rounded, size: 19),
               onPressed: () {
                 showBudgetPage(context, budgetModel: null);
               },
-              child: Text(S.of(context).get('create_budget') ?? "TẠO NGÂN SÁCH", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))
+              label: Text(S.of(context).get('create_budget') ?? "Tạo ngân sách mới", style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold))
           ),
         ),
         ..._generateBudget(context, budgetModels),
@@ -191,86 +193,94 @@ class _BudgetScreenState extends State<BudgetScreen> {
       double sumBudget = Utils.sumBudget(budgets);
       double sumAmount = Utils.sumBudgetAmountTransaction(budgets, transactionModelProxy);
       listWidget.add(
-        Column(
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 20),
-              padding: const EdgeInsets.all(10),
-              color: Theme.of(context).cardColor,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Container(
+          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          decoration: BoxDecoration(
+            color: Theme.of(context).cardColor,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: Theme.of(context).dividerColor),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(18),
+            child: Column(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  color: Theme.of(context).cardColor,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      Text(S.of(context).get('start_date') ?? "Ngày bắt đầu", ),
-                      Text(S.of(context).get('end_date') ?? "Ngày kết thúc", ),
-                    ],
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(MyDateUtils.toStringFormat02FromString(budgets.first.fromDate)),
-                      Text(MyDateUtils.toStringFormat02FromString(budgets.first.toDate)),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(MyDateUtils.isAfterDateOnly(DateTime.now(), DateTime.parse(budgets.first.toDate!)) ? "" :  "${MyDateUtils.parseTypeToString(budgets.first.budgetType, context: context)} ${S.of(context).get('this_period') ?? 'này'}", style: const TextStyle( fontWeight: FontWeight.bold)),
-                      Expanded(
-                          child: Container(
-                            alignment: Alignment.centerRight,
-                            child: Text(Utils.currencyFormat(sumBudget),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(S.of(context).get('start_date') ?? "Ngày bắt đầu", style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                          Text(S.of(context).get('end_date') ?? "Ngày kết thúc", style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(MyDateUtils.toStringFormat02FromString(budgets.first.fromDate), style: const TextStyle(fontWeight: FontWeight.w600)),
+                          Text(MyDateUtils.toStringFormat02FromString(budgets.first.toDate), style: const TextStyle(fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(MyDateUtils.isAfterDateOnly(DateTime.now(), DateTime.parse(budgets.first.toDate!)) ? "" : "${MyDateUtils.parseTypeToString(budgets.first.budgetType, context: context)} ${S.of(context).get('this_period') ?? 'này'}", style: const TextStyle(fontWeight: FontWeight.bold)),
+                          Expanded(
+                            child: Container(
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                Utils.currencyFormat(sumBudget),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle( fontWeight: FontWeight.bold)
+                                style: const TextStyle(fontWeight: FontWeight.bold),
+                              ),
                             ),
-                          )
-                      )
+                          ),
+                        ],
+                      ),
+                      Text(
+                        Utils.currencyFormat(sumAmount),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Container(
+                        constraints: const BoxConstraints(maxWidth: 150),
+                        child: Divider(
+                          color: Theme.of(context).dividerColor,
+                          height: 1,
+                          thickness: 1,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        Utils.currencyFormat(sumBudget + sumAmount),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: sumBudget + sumAmount > 0 ? const Color(0xFF10B981) : const Color(0xFFEF4444),
+                        ),
+                      ),
                     ],
                   ),
-                  Text(Utils.currencyFormat(sumAmount),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 3),
-                  Container(
-                    constraints: const BoxConstraints(
-                      maxWidth: 150
-                    ),
-                    child: Divider(
-                      color: Theme.of(context).dividerColor,
-                      height: 1,
-                      thickness: 1,
-                      indent: 0,
-                      endIndent: 0,
-                    )
-                  ),
-                  const SizedBox(height: 3),
-                  Text(Utils.currencyFormat(sumBudget + sumAmount),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontWeight: FontWeight.normal,
-                          color: sumBudget + sumAmount > 0 ? Colors.green : Colors.red
-                      )
-                  )
-                ],
-              ),
+                ),
+                Divider(
+                  color: Theme.of(context).dividerColor,
+                  height: 1,
+                  thickness: 1,
+                ),
+                for (var budget in budgets)
+                  _generateItemBudget(budget, transactionModelProxy),
+              ],
             ),
-            Divider(
-              color: Theme.of(context).dividerColor,
-              height: 1,
-              thickness: 1,
-              indent: 0,
-              endIndent: 0,
-            ),
-            for(var budget in budgets)
-              _generateItemBudget(budget, transactionModelProxy)
-          ],
-        )
+          ),
+        ),
       );
     }
     return listWidget;

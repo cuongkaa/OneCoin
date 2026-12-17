@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:onemorecoin/model/AppNotificationModel.dart';
-import 'package:onemorecoin/pages/BudgetScreen.dart';
+import 'package:onemorecoin/pages/ChatBot/ChatScreen.dart';
 import 'package:onemorecoin/pages/HomeScreen.dart';
+import 'package:onemorecoin/pages/MoneyToolsHubScreen.dart';
 import 'package:onemorecoin/pages/Transaction.dart';
 import 'package:onemorecoin/pages/Transaction/addtransaction/ReceiptScanScreen.dart';
 import 'package:onemorecoin/utils/app_localizations.dart';
+import 'package:onemorecoin/utils/theme_provider.dart';
 import 'package:onemorecoin/widgets/ShowTransaction.dart';
 import 'package:provider/provider.dart';
 import 'TabNavigator.dart';
@@ -30,7 +32,7 @@ class _NavigationExampleState extends State<NavigationBottom2>
       jumpToPage: _jumpToPage,
     ),
     const Transaction(),
-    const BudgetScreen(title: 'BudgetScreen'),
+    const MoneyToolsHubScreen(),
     TabNavigator(
       tabItem: 'ProfileScreen',
       navigatorKey: GlobalKey<NavigatorState>(),
@@ -39,11 +41,12 @@ class _NavigationExampleState extends State<NavigationBottom2>
 
   List<BottomObject> _getNavigationBarItems(BuildContext context) {
     final s = S.of(context);
+    final isEn = s.languageCode == 'en';
     return [
       BottomObject(
-        Icons.dashboard_rounded,
-        Icons.dashboard_outlined,
-        s.get('overview') ?? 'Tổng quan',
+        Icons.home_rounded,
+        Icons.home_outlined,
+        isEn ? 'Home' : 'Trang chủ',
       ),
       BottomObject(
         Icons.receipt_long_rounded,
@@ -51,14 +54,14 @@ class _NavigationExampleState extends State<NavigationBottom2>
         s.get('transactions') ?? 'Giao dịch',
       ),
       BottomObject(
-        Icons.pie_chart_rounded,
-        Icons.pie_chart_outline_rounded,
-        s.get('budget') ?? 'Ngân sách',
+        Icons.grid_view_rounded,
+        Icons.grid_view_outlined,
+        isEn ? 'Money Tools' : 'Công cụ tiền bạc',
       ),
       BottomObject(
-        Icons.person_rounded,
-        Icons.person_outline_rounded,
-        s.get('account') ?? 'Tài khoản',
+        Icons.settings_rounded,
+        Icons.settings_outlined,
+        isEn ? 'Settings' : 'Cài đặt',
       ),
     ];
   }
@@ -70,27 +73,28 @@ class _NavigationExampleState extends State<NavigationBottom2>
     bool isSelected,
   ) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor = const Color(0xFF2563EB);
-    final inactiveColor = isDark ? Colors.grey.shade400 : Colors.grey.shade600;
+    final activeColor = isDark ? const Color(0xFF6CD1DC) : AppPalette.primaryDark;
+    final inactiveColor =
+        isDark ? AppPalette.textSecondaryDark : AppPalette.textSecondaryLight;
 
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               AnimatedContainer(
-                duration: const Duration(milliseconds: 180),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 3),
                 decoration: BoxDecoration(
                   color: isSelected
-                      ? activeColor.withValues(alpha: 0.12)
+                      ? AppPalette.primary.withValues(alpha: 0.16)
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Icon(
                   isSelected ? item.selectedIcon : item.icon,
@@ -98,15 +102,15 @@ class _NavigationExampleState extends State<NavigationBottom2>
                   size: 22,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               Text(
                 item.label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 10.8,
                   height: 1.1,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: isSelected ? FontWeight.w800 : FontWeight.w500,
                   color: isSelected ? activeColor : inactiveColor,
                 ),
               ),
@@ -117,30 +121,92 @@ class _NavigationExampleState extends State<NavigationBottom2>
     );
   }
 
-  List<Widget> _buildBottomBarItems(BuildContext context) {
-    final items = _getNavigationBarItems(context);
-    final list = <Widget>[];
-    for (int i = 0; i < items.length; i++) {
-      if (i == 2) {
-        list.add(const SizedBox(width: 64));
-      }
-      list.add(
-        _buildNavTab(
-          context,
-          items[i],
-          () => _jumpToPage(i),
-          currentPageIndex == i,
-        ),
-      );
-    }
-    return list;
-  }
-
   void _jumpToPage(int index) {
     setState(() {
       currentPageIndex = index;
       _pageController.jumpToPage(currentPageIndex);
     });
+  }
+
+  void _showQuickPlusMenu(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).cardColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 12),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppPalette.primarySoft,
+                  child: Icon(Icons.auto_awesome_rounded,
+                      color: AppPalette.primaryDark),
+                ),
+                title: const Text('Chat & Giọng nói với Mochi AI',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle:
+                    const Text('Ghi nhiều giao dịch tự nhiên trong 1 câu'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const ChatScreen()),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppPalette.primarySoft,
+                  child: Icon(Icons.qr_code_scanner_rounded,
+                      color: AppPalette.primaryDark),
+                ),
+                title: const Text('Quét Live VietQR / Hóa đơn OCR',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Tự động bắt mã QR & đọc biên lai giấy'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const ReceiptScanScreen(standaloneMode: true),
+                    ),
+                  );
+                },
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: AppPalette.primarySoft,
+                  child: Icon(Icons.edit_note_rounded,
+                      color: AppPalette.primaryDark),
+                ),
+                title: const Text('Nhập giao dịch thủ công',
+                    style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('Biểu mẫu chi tiết truyền thống'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  ShowTransactionPage(context);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -175,36 +241,28 @@ class _NavigationExampleState extends State<NavigationBottom2>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final items = _getNavigationBarItems(context);
 
     return Scaffold(
       key: _refreshKey,
       resizeToAvoidBottomInset: false,
       backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      // Bottom-right floating Dark-Slate '+' FAB matching ref_30!
       floatingActionButton: Tooltip(
-        message: 'Thêm giao dịch • Nhấn giữ để Quét QR / Hóa đơn',
+        message: 'Thêm chi tiêu với Mochi AI • Nhấn giữ mở menu nhanh',
         child: GestureDetector(
-          onLongPress: () {
-            Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (_) => const ReceiptScanScreen(standaloneMode: true),
-              ),
-            );
-          },
+          onLongPress: () => _showQuickPlusMenu(context),
           child: Container(
-            width: 56,
-            height: 56,
+            width: 58,
+            height: 58,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              gradient: const LinearGradient(
-                colors: [Color(0xFF2563EB), Color(0xFF4F46E5)],
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-              ),
+              color: AppPalette.fabSlate,
               boxShadow: [
                 BoxShadow(
-                  color: const Color(0xFF2563EB).withValues(alpha: 0.38),
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
+                  color: AppPalette.fabSlate.withValues(alpha: 0.35),
+                  blurRadius: 16,
+                  offset: const Offset(0, 6),
                 ),
               ],
             ),
@@ -213,7 +271,11 @@ class _NavigationExampleState extends State<NavigationBottom2>
               shape: const CircleBorder(),
               child: InkWell(
                 customBorder: const CircleBorder(),
-                onTap: () => ShowTransactionPage(context),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const ChatScreen()),
+                  );
+                },
                 child: const Icon(
                   Icons.add_rounded,
                   color: Colors.white,
@@ -224,41 +286,41 @@ class _NavigationExampleState extends State<NavigationBottom2>
           ),
         ),
       ),
-      floatingActionButtonLocation: const FixedCenterDockedFabLocation(),
+      floatingActionButtonLocation: FloatingActionButtonLocation.endFloat,
       body: PageView(
         controller: _pageController,
         physics: const NeverScrollableScrollPhysics(),
         children: _pages,
       ),
-      bottomNavigationBar: BottomAppBar(
-        height: 68,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        color: isDark ? const Color(0xFF1E293B) : Colors.white,
-        surfaceTintColor: Colors.transparent,
-        elevation: 14,
-        shadowColor: Colors.black26,
-        shape: const CircularNotchedRectangle(),
-        notchMargin: 6,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: _buildBottomBarItems(context),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          color: isDark ? AppPalette.darkCard : Colors.white,
+          border: Border(
+            top: BorderSide(
+              color: isDark ? AppPalette.darkBorder : AppPalette.lightBorder,
+              width: 0.9,
+            ),
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 64,
+            child: Row(
+              children: List.generate(
+                items.length,
+                (i) => _buildNavTab(
+                  context,
+                  items[i],
+                  () => _jumpToPage(i),
+                  currentPageIndex == i,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
-  }
-}
-
-class FixedCenterDockedFabLocation extends FloatingActionButtonLocation {
-  const FixedCenterDockedFabLocation();
-
-  @override
-  Offset getOffset(ScaffoldPrelayoutGeometry scaffoldGeometry) {
-    final double fabX = (scaffoldGeometry.scaffoldSize.width -
-            scaffoldGeometry.floatingActionButtonSize.width) /
-        2.0;
-    final double fabY = scaffoldGeometry.contentBottom -
-        (scaffoldGeometry.floatingActionButtonSize.height / 2.0);
-    return Offset(fabX, fabY);
   }
 }
 

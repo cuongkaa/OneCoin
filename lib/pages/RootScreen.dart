@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../model/StorageStage.dart';
 import '../navigations/NavigationBottom_2.dart';
+import '../utils/ai_persona_provider.dart';
 import '../utils/app_localizations.dart';
 import '../widgets/PinDialog.dart';
 import 'LoginScreen.dart';
+import 'Onboarding/AiSetupWizardScreen.dart';
+import 'Onboarding/WelcomeCarouselScreen.dart';
 
 class RootScreen extends StatefulWidget {
   static const routeName = '/';
@@ -35,10 +38,12 @@ class _RootScreenState extends State<RootScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final personaProv = context.watch<AiPersonaProvider>();
+
     return FutureBuilder<Map<String, bool>>(
       future: _sessionFuture,
       builder: (context, snapshot) {
-        if (!snapshot.hasData) {
+        if (!snapshot.hasData || !personaProv.initialized) {
           return Scaffold(
             backgroundColor: Theme.of(context).scaffoldBackgroundColor,
             body: const Center(child: CircularProgressIndicator()),
@@ -49,6 +54,9 @@ class _RootScreenState extends State<RootScreen> {
         final requiresPin = snapshot.data!['hasPin'] ?? false;
 
         if (!isLoggedIn) {
+          if (!personaProv.hasSeenWelcome) {
+            return const WelcomeCarouselScreen();
+          }
           return const LoginScreen();
         }
 
@@ -66,6 +74,11 @@ class _RootScreenState extends State<RootScreen> {
               });
             },
           );
+        }
+
+        final activeKey = context.read<StorageStageProxy>().activePinKey;
+        if (!personaProv.isWizardCompleted(activeKey)) {
+          return const AiSetupWizardScreen();
         }
 
         return const NavigationBottom2();

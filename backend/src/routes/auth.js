@@ -24,11 +24,35 @@ async function generateRefreshToken(userId, deviceId, userAgent) {
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + REFRESH_TOKEN_EXPIRY_DAYS);
 
-  await pool.query(
-    `INSERT INTO refresh_tokens ("userId", token, "deviceId", "userAgent", "expiresAt")
-     VALUES ($1, $2, $3, $4, $5)`,
-    [userId, token, deviceId || 'unknown', (userAgent || 'unknown').slice(0, 500), expiresAt]
-  );
+  try {
+    await pool.query(
+      `INSERT INTO refresh_tokens ("userId", token, "deviceId", "userAgent", "expiresAt")
+       VALUES ($1, $2, $3, $4, $5)`,
+      [userId, token, deviceId || 'unknown', (userAgent || 'unknown').slice(0, 500), expiresAt]
+    );
+  } catch (err) {
+    // Tự động tạo bảng refresh_tokens nếu môi trường DB chưa kịp chạy migration
+    if (err && err.code === '42P01') {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS refresh_tokens (
+          id SERIAL PRIMARY KEY,
+          "userId" VARCHAR(255) NOT NULL,
+          token VARCHAR(255) UNIQUE NOT NULL,
+          "deviceId" VARCHAR(255),
+          "userAgent" VARCHAR(500),
+          "expiresAt" TIMESTAMP NOT NULL,
+          "createdAt" TIMESTAMP DEFAULT NOW()
+        );
+      `);
+      await pool.query(
+        `INSERT INTO refresh_tokens ("userId", token, "deviceId", "userAgent", "expiresAt")
+         VALUES ($1, $2, $3, $4, $5)`,
+        [userId, token, deviceId || 'unknown', (userAgent || 'unknown').slice(0, 500), expiresAt]
+      );
+    } else {
+      throw err;
+    }
+  }
 
   return token;
 }

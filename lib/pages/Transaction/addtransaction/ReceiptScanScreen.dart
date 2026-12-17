@@ -504,7 +504,7 @@ Tiền thừa trả lại:         158.000''',
         type: 'expense',
         date: txDate.toString(),
         note: _effectiveNote,
-        addToReport: false,
+        addToReport: true,
         categorySource: payload['categorySource'] as String?,
       ),
     );
