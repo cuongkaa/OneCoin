@@ -17,6 +17,7 @@ import 'package:onemorecoin/utils/app_localizations.dart';
 import 'package:onemorecoin/utils/currency_provider.dart';
 import 'package:onemorecoin/utils/theme_provider.dart';
 import 'package:onemorecoin/widgets/AiMascotWidget.dart';
+import 'package:onemorecoin/widgets/AppUpdateDialog.dart';
 import 'package:onemorecoin/widgets/FinancialForecastCard.dart';
 import 'package:provider/provider.dart';
 
@@ -45,6 +46,16 @@ class _HomeScreenState extends State<HomeScreen>
   HomePeriodScope _periodScope = HomePeriodScope.month;
   DateTime _anchorDate = DateTime.now();
   String _breakdownType = 'expense'; // 'expense' | 'income'
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        AppUpdateDialog.checkSilentlyOnStartup(context);
+      }
+    });
+  }
 
   DateTimeRange _currentRange() {
     final d = _anchorDate;

@@ -3,9 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:onemorecoin/pages/Onboarding/AiSetupWizardScreen.dart';
 import 'package:onemorecoin/pages/Onboarding/WelcomeCarouselScreen.dart';
 import 'package:onemorecoin/pages/Profile/ProfileSecurity.dart';
+import 'package:onemorecoin/services/AppUpdateService.dart';
 import 'package:onemorecoin/utils/Utils.dart';
 import 'package:onemorecoin/utils/ai_persona_provider.dart';
 import 'package:onemorecoin/widgets/AiMascotWidget.dart';
+import 'package:onemorecoin/widgets/AppUpdateDialog.dart';
 import 'package:onemorecoin/widgets/PinDialog.dart';
 import 'package:provider/provider.dart';
 
@@ -37,6 +39,17 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   bool islogin = false;
   Account? user;
+  AppVersionInfo? _appVersion;
+
+  @override
+  void initState() {
+    super.initState();
+    AppUpdateService.getCurrentVersion().then((info) {
+      if (mounted) {
+        setState(() => _appVersion = info);
+      }
+    });
+  }
 
   Future<void> _showPersonaSwitcherSheet(BuildContext context) async {
     final personaProv = context.read<AiPersonaProvider>();
@@ -908,6 +921,16 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 ),
                 _buildDivider(context),
                 _buildSettingTile(
+                  icon: Icons.system_update_rounded,
+                  iconColor: AppPalette.primaryDark,
+                  title: 'Kiểm tra cập nhật ứng dụng',
+                  subtitle: _appVersion != null
+                      ? 'Phiên bản hiện tại: ${_appVersion!.displayLabel}'
+                      : 'Tự động tải & cài bản mới từ GitHub',
+                  onTap: () => AppUpdateDialog.checkManually(context),
+                ),
+                _buildDivider(context),
+                _buildSettingTile(
                   icon: Icons.support_agent_rounded,
                   iconColor: AppPalette.fabSlate,
                   title: s.get('support') ?? 'Hỗ trợ & Hướng dẫn sử dụng',
@@ -939,10 +962,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ],
             ),
             const SizedBox(height: 18),
-            const Center(
+            Center(
               child: Text(
-                'OneMoreCoin • Mochi AI v3.0 (ĐATN)',
-                style: TextStyle(color: Colors.grey, fontSize: 12),
+                'OneMoreCoin • Mochi AI ${_appVersion != null ? _appVersion!.displayLabel : 'v1.0.0'} (ĐATN)',
+                style: const TextStyle(color: Colors.grey, fontSize: 12),
               ),
             ),
           ],

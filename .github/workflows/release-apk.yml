@@ -1,0 +1,58 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Tên tag phiên bản (vd: v1.0.1)'
+        required: true
+        default: 'v1.0.1'
+      release_notes:
+        description: 'Ghi chú cập nhật'
+        required: false
+        default: 'Cập nhật tính năng mới và sửa lỗi.'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Build Release APK
+        run: flutter build apk --release
+
+      - name: Rename APK
+        run: |
+          TAG="${{ github.event.inputs.tag_name || github.ref_name }}"
+          cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/OneMoreCoin-${TAG}.apk"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag_name || github.ref_name }}
+          name: OneMoreCoin ${{ github.event.inputs.tag_name || github.ref_name }}
+          body: ${{ github.event.inputs.release_notes || 'Bản cập nhật mới cho OneMoreCoin.' }}
+          generate_release_notes: true
+          files: build/app/outputs/flutter-apk/OneMoreCoin-*.apk
