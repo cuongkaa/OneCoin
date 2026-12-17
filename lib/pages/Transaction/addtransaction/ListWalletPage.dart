@@ -3,7 +3,7 @@ import 'package:onemorecoin/model/TransactionModel.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
 import 'package:onemorecoin/model/BudgetModel.dart';
 import 'package:onemorecoin/utils/Utils.dart';
-import 'package:onemorecoin/Widgets/AlertDiaLog.dart';
+import 'package:onemorecoin/widgets/AlertDiaLog.dart';
 import 'package:onemorecoin/Objects/AlertDiaLogItem.dart';
 import 'package:provider/provider.dart';
 import 'package:onemorecoin/widgets/CustomIcon.dart';
