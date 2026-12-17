@@ -243,8 +243,16 @@ class AppUpdateService {
     int? expectedBytes,
     void Function(int received, int total)? onProgress,
   }) async {
-    final tempDir = await getTemporaryDirectory();
-    final updatesDir = Directory('${tempDir.path}/updates');
+    Directory? baseDir;
+    if (!kIsWeb && Platform.isAndroid) {
+      final extDirs = await getExternalCacheDirectories();
+      if (extDirs != null && extDirs.isNotEmpty) {
+        baseDir = extDirs.first;
+      }
+    }
+    baseDir ??= await getTemporaryDirectory();
+
+    final updatesDir = Directory('${baseDir.path}/updates');
     if (!await updatesDir.exists()) {
       await updatesDir.create(recursive: true);
     }
@@ -287,6 +295,29 @@ class AppUpdateService {
         await sink.flush();
       } finally {
         await sink.close();
+      }
+
+      // Verify APK file integrity (non-empty, matches expected size, valid ZIP/APK 'PK' magic bytes)
+      final fileLen = await file.length();
+      if (fileLen < 1024 || (total > 0 && fileLen < total)) {
+        try {
+          await file.delete();
+        } catch (_) {}
+        throw const HttpException(
+          'File APK tải chưa đầy đủ do kết nối bị gián đoạn. Vui lòng thử lại.',
+        );
+      }
+
+      final raf = await file.open();
+      try {
+        final header = await raf.read(2);
+        if (header.length < 2 || header[0] != 0x50 || header[1] != 0x4B) {
+          throw const HttpException(
+            'File tải về không phải gói APK hợp lệ. Vui lòng thử lại.',
+          );
+        }
+      } finally {
+        await raf.close();
       }
 
       return filePath;

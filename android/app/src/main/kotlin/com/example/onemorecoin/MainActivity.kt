@@ -1,5 +1,6 @@
 package com.example.onemorecoin
 
+import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -84,8 +85,10 @@ class MainActivity : FlutterActivity() {
                             )
                             val installIntent = Intent(Intent.ACTION_VIEW).apply {
                                 setDataAndType(apkUri, "application/vnd.android.package-archive")
+                                clipData = ClipData.newRawUri("APK", apkUri)
                                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                             }
                             startActivity(installIntent)
                             result.success("ok")
