@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
+import 'package:onemorecoin/services/ledger.dart';
 import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
 import 'package:onemorecoin/model/StorageStage.dart';
@@ -46,6 +47,8 @@ class _AddTransactionState extends State<AddTransaction> {
   DateTime _dateTime = DateTime.now();
 
   DateTime _notificationDateTime = DateTime.now();
+  /// Chặn bấm Lưu hai lần tạo hai giao dịch.
+  bool _saving = false;
   bool _isNotification = false;
   // Initialize to a dummy wallet initially, will be overridden in initState
   late WalletModel _selectedWallet;
@@ -362,8 +365,11 @@ class _AddTransactionState extends State<AddTransaction> {
         return;
       }
 
-      var transactions = context.read<TransactionModelProxy>();
-      await transactions.add(TransactionModel(
+      if (_saving) return;
+      _saving = true;
+      final ledger = Ledger(
+          context.read<TransactionModelProxy>(), context.read<WalletModelProxy>());
+      await ledger.record(add: [TransactionModel(
         const Uuid().v4(),
         walletId: _selectedWallet.id,
         groupId: _selectedGroup.id,
@@ -377,11 +383,8 @@ class _AddTransactionState extends State<AddTransaction> {
         notifyDate: _isNotification ? _notificationDateTime.toString() : null,
         // Nếu chưa có nguồn gốc → người dùng tự chọn tay
         categorySource: _categorySource ?? CategorySource.userManual,
-      ));
-
-      var wallets = context.read<WalletModelProxy>().getById(_selectedWallet.id);
-      double balance = _selectedGroup.type == "expense" ? (wallets.balance ?? 0) - _amount : (wallets.balance ?? 0) + _amount;
-      await context.read<WalletModelProxy>().updateBalance(wallets, balance);
+      )]).whenComplete(() => _saving = false);
+      if (!context.mounted) return;
       Navigator.of(context, rootNavigator: true).pop(context);
     }
   }
@@ -393,29 +396,11 @@ class _AddTransactionState extends State<AddTransaction> {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.get('please_select_group') ?? "Vui lòng chọn nhóm")));
         return;
       }
-      var transactions = context.read<TransactionModelProxy>();
-      var originalTransaction = transactions.getById(widget.transactionModel!.id);
-      var oldWallet = context.read<WalletModelProxy>().getById(originalTransaction.walletId);
-      
-      double revertedOldBalance = (originalTransaction.type == "expense")
-          ? (oldWallet.balance ?? 0) + originalTransaction.amount!
-          : (oldWallet.balance ?? 0) - originalTransaction.amount!;
-      
-      if (_selectedWallet.id != originalTransaction.walletId) {
-        await context.read<WalletModelProxy>().updateBalance(oldWallet, revertedOldBalance);
-        var newWallet = context.read<WalletModelProxy>().getById(_selectedWallet.id);
-        double newBalance = (_selectedGroup.type == "expense") 
-            ? (newWallet.balance ?? 0) - _amount 
-            : (newWallet.balance ?? 0) + _amount;
-        await context.read<WalletModelProxy>().updateBalance(newWallet, newBalance);
-      } else {
-        double newBalance = (_selectedGroup.type == "expense")
-            ? revertedOldBalance - _amount
-            : revertedOldBalance + _amount;
-        await context.read<WalletModelProxy>().updateBalance(oldWallet, newBalance);
-      }
-
-      await transactions.update(TransactionModel(
+      if (_saving) return;
+      _saving = true;
+      final ledger = Ledger(
+          context.read<TransactionModelProxy>(), context.read<WalletModelProxy>());
+      await ledger.record(update: [TransactionModel(
         widget.transactionModel!.id,
         walletId: _selectedWallet.id,
         groupId: _selectedGroup.id,
@@ -429,7 +414,7 @@ class _AddTransactionState extends State<AddTransaction> {
         notifyDate: _isNotification ? _notificationDateTime.toString() : null,
         // Khi edit: giữ nguyên categorySource gốc, hoặc đặt userManual nếu danh mục đã thay đổi
         categorySource: _categorySource ?? widget.transactionModel!.categorySource ?? CategorySource.userManual,
-      ));
+      )]).whenComplete(() => _saving = false);
 
       if (context.mounted) {
         Navigator.of(context, rootNavigator: true).pop(context);

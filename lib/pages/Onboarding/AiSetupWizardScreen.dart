@@ -1,3 +1,4 @@
+import 'package:onemorecoin/services/ledger.dart';
 import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -244,14 +245,7 @@ class _AiSetupWizardScreenState extends State<AiSetupWizardScreen>
         walletId: targetWalletId,
         groupId: matchedGroup.id,
       );
-      await txProxy.add(tx);
-      if (wallets.isNotEmpty) {
-        final w = wallets.first;
-        final nextBal = (tx.type == 'expense')
-            ? (w.balance ?? 0) - (tx.amount ?? 0)
-            : (w.balance ?? 0) + (tx.amount ?? 0);
-        await walletProxy.updateBalance(w, nextBal);
-      }
+      await Ledger(txProxy, walletProxy).record(add: [tx]);
 
       final reply = personaProv.buildTransactionReply(
         items: [

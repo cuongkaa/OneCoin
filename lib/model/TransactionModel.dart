@@ -246,42 +246,38 @@ class TransactionModelProxy extends ChangeNotifier with SessionBound {
     return list.sublist(list.length - limit, list.length);
   }
 
-  /// Thêm giao dịch tức thì trên RAM + ghi SQLite, đẩy SyncQueue bất đồng bộ và chỉ notify 1 lần
+  /// Đưa các giao dịch đã ghi vào SQLite lên màn hình, không đọc lại từ đĩa.
+  Future<void> applyCommitted({
+    List<TransactionModel> saved = const [],
+    Set<String> removedIds = const {},
+  }) async {
+    for (final t in saved) {
+      await _ensureLookupMapsLoaded(t);
+    }
+    final replaced = {...removedIds, for (final t in saved) t.id};
+    _transactions.removeWhere((t) => replaced.contains(t.id));
+    _transactions.addAll(saved);
+    _transactions.sort((a, b) => b.dateEpochMs.compareTo(a.dateEpochMs));
+    generateListTabTransactionInTransactionPage(true, showType, walletModel);
+  }
+
+  /// Ghi riêng giao dịch, KHÔNG đổi số dư ví. Màn hình phải dùng `Ledger`.
   Future<void> add(TransactionModel transaction) async {
     await SyncQueue.instance.commit(
         [LocalWrite.create('transactions_table', transaction.toMap())]);
-    await _ensureLookupMapsLoaded(transaction);
-
-    _transactions.add(transaction);
-    _transactions.sort((a, b) => b.dateEpochMs.compareTo(a.dateEpochMs));
-    listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
+    await applyCommitted(saved: [transaction]);
   }
 
-  /// Cập nhật giao dịch trực tiếp trên RAM (<1ms), không đọc lại toàn bộ 3 bảng từ đĩa
   Future<void> update(TransactionModel transaction) async {
     await SyncQueue.instance.commit(
         [LocalWrite.update('transactions_table', transaction.toMap())]);
-    await _ensureLookupMapsLoaded(transaction);
-
-    final idx = _transactions.indexWhere((t) => t.id == transaction.id);
-    if (idx != -1) {
-      _transactions[idx] = transaction;
-    } else {
-      _transactions.add(transaction);
-    }
-    _transactions.sort((a, b) => b.dateEpochMs.compareTo(a.dateEpochMs));
-    listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
+    await applyCommitted(saved: [transaction]);
   }
-
-  Future<void> delete(TransactionModel transaction) => deleteById(transaction.id);
 
   Future<void> deleteById(String id) async {
     await SyncQueue.instance.commit([LocalWrite.delete('transactions_table', id)]);
-
-    _transactions.removeWhere((t) => t.id == id);
-    listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
+    await applyCommitted(removedIds: {id});
   }
-
 
   List<TransactionModel> getAllForBudget(int groupId, int walletId, String? fromDate, String? toDate) {
     Iterable<TransactionModel> filtered = _transactions.where((t) => t.type == 'expense');

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../utils/database_helper.dart';
 import '../services/session_events.dart';
+import '../services/ledger.dart';
 import '../services/sync_queue.dart';
 import 'TransactionModel.dart';
 import 'WalletModel.dart';
@@ -187,46 +188,9 @@ class ReminderProvider extends ChangeNotifier with SessionBound {
     final reminder = _reminders[index];
     if ((reminder.isPaid == 1) == isPaid) return null;
     final wallets = walletProxy.getAll();
+    final ledger = Ledger(transactionProxy, walletProxy);
     double moved = 0;
 
-    if (isPaid) {
-      if (wallets.isEmpty) return null;
-      final wallet = wallets.firstWhere((w) => w.id == walletId,
-          orElse: () => wallets.first);
-      final groupId = await _getGroupIdForType(reminder.type, groupProxy);
-      await transactionProxy.add(TransactionModel(
-        // Id mới cho mỗi lần trả: giao dịch cũ chỉ bị xoá mềm nên id cũ vẫn còn.
-        'reminder_${reminder.id}_${DateTime.now().microsecondsSinceEpoch}',
-        title: reminder.title,
-        amount: reminder.amount,
-        unit: wallet.currency ?? 'VND',
-        type: 'expense',
-        date: DateTime.now().toString(),
-        note: 'Thanh toán hoá đơn: ${reminder.title}',
-        addToReport: true,
-        walletId: wallet.id,
-        groupId: groupId,
-      ));
-      await walletProxy.updateBalance(
-          wallet, (wallet.balance ?? 0) - reminder.amount);
-      moved = reminder.amount;
-    } else {
-      final payments = transactionProxy
-          .getAll()
-          .where((t) => _isPaymentOf(t.id, reminder.id))
-          .toList();
-      for (final payment in payments) {
-        await transactionProxy.deleteById(payment.id);
-        final amount = payment.amount ?? 0;
-        for (final wallet in wallets.where((w) => w.id == payment.walletId)) {
-          await walletProxy.updateBalance(
-              wallet, (wallet.balance ?? 0) + amount);
-        }
-        moved += amount;
-      }
-    }
-
-    // 3. Update reminder paid status
     final updatedReminder = Reminder(
       id: reminder.id,
       title: reminder.title,
@@ -238,7 +202,39 @@ class ReminderProvider extends ChangeNotifier with SessionBound {
       isPaid: isPaid ? 1 : 0,
       note: reminder.note,
     );
-    await updateReminder(updatedReminder);
+    final also = [LocalWrite.update('reminders', updatedReminder.toMap())];
+
+    if (isPaid) {
+      if (wallets.isEmpty) return null;
+      final wallet = wallets.firstWhere((w) => w.id == walletId,
+          orElse: () => wallets.first);
+      final groupId = await _getGroupIdForType(reminder.type, groupProxy);
+      await ledger.record(also: also, add: [TransactionModel(
+        // Id mới cho mỗi lần trả: giao dịch cũ chỉ bị xoá mềm nên id cũ vẫn còn.
+        'reminder_${reminder.id}_${DateTime.now().microsecondsSinceEpoch}',
+        title: reminder.title,
+        amount: reminder.amount,
+        unit: wallet.currency ?? 'VND',
+        type: 'expense',
+        date: DateTime.now().toString(),
+        note: 'Thanh toán hoá đơn: ${reminder.title}',
+        addToReport: true,
+        walletId: wallet.id,
+        groupId: groupId,
+      )]);
+      moved = reminder.amount;
+    } else {
+      final payments = transactionProxy
+          .getAll()
+          .where((t) => _isPaymentOf(t.id, reminder.id))
+          .toList();
+      await ledger.record(also: also, remove: payments);
+      moved = payments.fold(0, (sum, p) => sum + (p.amount ?? 0));
+    }
+
+    final at = _reminders.indexWhere((r) => r.id == id);
+    if (at != -1) _reminders[at] = updatedReminder;
+    notifyListeners();
     return moved;
   }
 }

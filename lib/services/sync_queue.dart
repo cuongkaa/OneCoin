@@ -15,27 +15,54 @@ class LocalWrite {
   LocalWrite.create(this.table, Map<String, dynamic> this.row)
       : action = 'create',
         id = row['id'] as Object,
+        delta = 0,
         cascade = null;
 
   LocalWrite.update(this.table, Map<String, dynamic> this.row)
       : action = 'update',
         id = row['id'] as Object,
+        delta = 0,
+        cascade = null;
+
+  /// Cộng [delta] vào số dư đang lưu của ví. Ví không còn thì bỏ qua.
+  LocalWrite.adjustBalance(int walletId, this.delta)
+      : table = 'wallets',
+        action = 'update',
+        id = walletId,
+        row = null,
         cascade = null;
 
   /// Xoá mềm; [cascade] xoá kèm bản ghi con (máy chủ tự làm điều tương tự).
   LocalWrite.delete(this.table, this.id, {this.cascade})
       : action = 'delete',
+        delta = 0,
         row = null;
 
   final String table;
   final String action;
   final Object id;
   final Map<String, dynamic>? row;
+  final double delta;
 
   /// bảng con -> cột khoá ngoại
   final Map<String, String>? cascade;
 
-  Future<Map<String, dynamic>> _apply(Transaction txn) async {
+  /// Trả về nội dung cần gửi máy chủ, null nếu không có gì thay đổi.
+  Future<Map<String, dynamic>?> _apply(Transaction txn) async {
+    if (action == 'update' && row == null) {
+      final found = await txn.query(table,
+          where: 'id = ? AND (isDeleted = 0 OR isDeleted IS NULL)',
+          whereArgs: [id]);
+      if (found.isEmpty) return null;
+      final before = (found.first['balance'] as num?)?.toDouble() ?? 0;
+      final changed = {
+        'balance': before + delta,
+        'updatedAt': DateTime.now().toIso8601String(),
+      };
+      await txn.update(table, changed, where: 'id = ?', whereArgs: [id]);
+      return {...found.first, ...changed, 'balanceBase': before}
+        ..remove('isDeleted');
+    }
     if (action == 'delete') {
       final deleted = {
         'isDeleted': 1,
@@ -131,6 +158,7 @@ class SyncQueue {
     await db.transaction((txn) async {
       for (final write in writes) {
         final payload = await write._apply(txn);
+        if (payload == null) continue;
         await _enqueue(txn, write.table, write.action, '${write.id}', payload);
       }
     });

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:onemorecoin/services/ledger.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
 import 'package:onemorecoin/model/TransactionModel.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
@@ -36,19 +37,9 @@ class _DetailTransactionState extends State<DetailTransaction> {
   }
 
   Future<void> _removeTransaction(BuildContext context, TransactionModel transactionModel) async {
-    final transactionsProxy = context.read<TransactionModelProxy>();
-    final walletProxy = context.read<WalletModelProxy>();
-    final transactions = transactionsProxy.getById(transactionModel.id);
-    if (transactions.id == "0") return;
-
-    final existingWallets = walletProxy.getAll().where((w) => w.id == transactions.walletId).toList();
-    if (existingWallets.isNotEmpty) {
-      final wallet = existingWallets.first;
-      final amt = transactions.amount ?? 0;
-      final balance = (wallet.balance ?? 0) - (transactions.type == 'income' ? amt : -amt);
-      await walletProxy.updateBalance(wallet, balance);
-    }
-    await transactionsProxy.delete(transactions);
+    await Ledger(context.read<TransactionModelProxy>(),
+            context.read<WalletModelProxy>())
+        .record(remove: [transactionModel]);
   }
 
   @override

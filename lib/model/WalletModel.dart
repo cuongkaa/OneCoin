@@ -136,6 +136,21 @@ class WalletModelProxy extends ChangeNotifier with SessionBound {
     notifyListeners();
   }
 
+  /// Đọc lại số dư vừa được ghi trực tiếp vào SQLite.
+  Future<void> reloadBalances(Iterable<int> ids) async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query('wallets',
+        columns: ['id', 'balance'],
+        where: 'id IN (${List.filled(ids.length, '?').join(',')})',
+        whereArgs: ids.toList());
+    for (final row in rows) {
+      for (final wallet in _wallets.where((w) => w.id == row['id'])) {
+        wallet.balance = (row['balance'] as num?)?.toDouble() ?? 0;
+      }
+    }
+    notifyListeners();
+  }
+
   Future<void> updateBalance(WalletModel wallet, double balance) async {
     wallet.balance = balance;
     await update(wallet);

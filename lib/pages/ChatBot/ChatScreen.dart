@@ -1,3 +1,4 @@
+import 'package:onemorecoin/services/ledger.dart';
 import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -488,12 +489,7 @@ class _ChatScreenState extends State<ChatScreen> {
           categorySource: CategorySource.mlSuggestedAccepted,
         );
 
-        await transactionProxy.add(tx);
-        final wallet = walletProxy.getById(walletId);
-        final nextBalance = tx.type == 'expense'
-            ? (wallet.balance ?? 0) - (tx.amount ?? 0)
-            : (wallet.balance ?? 0) + (tx.amount ?? 0);
-        await walletProxy.updateBalance(wallet, nextBalance);
+        await Ledger(transactionProxy, walletProxy).record(add: [tx]);
 
         createdRecords.add({
           'type': 'transaction_preview',
@@ -550,6 +546,9 @@ class _ChatScreenState extends State<ChatScreen> {
 
     int fromId = wallets.first.id;
     int toId = wallets[1].id;
+    var transferring = false;
+    final ledger =
+        Ledger(context.read<TransactionModelProxy>(), walletProxy);
     final amountCtrl = TextEditingController();
     final noteCtrl = TextEditingController(text: 'Chuyển quỹ nội bộ');
 
@@ -634,10 +633,11 @@ class _ChatScreenState extends State<ChatScreen> {
                       if (amt <= 0 || fromId == toId) return;
                       final src = walletProxy.getById(fromId);
                       final dst = walletProxy.getById(toId);
-                      await walletProxy.updateBalance(
-                          src, (src.balance ?? 0) - amt);
-                      await walletProxy.updateBalance(
-                          dst, (dst.balance ?? 0) + amt);
+                      if (transferring) return;
+                      transferring = true;
+                      await ledger
+                          .transfer(fromId, toId, amt)
+                          .whenComplete(() => transferring = false);
                       if (ctx.mounted) Navigator.pop(ctx);
                       if (mounted) {
                         setState(() {
