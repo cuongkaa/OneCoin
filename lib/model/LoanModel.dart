@@ -229,52 +229,25 @@ class LoanProvider extends ChangeNotifier with SessionBound {
   }
 
   Future<void> add(LoanModel loan) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('loans', loan.toMap());
-    await SyncQueue.instance.enqueue(
-      tableName: 'loans',
-      actionType: 'create',
-      recordId: loan.id,
-      payload: loan.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.create('loans', loan.toMap())]);
     await fetchAll();
   }
 
   Future<void> update(LoanModel loan) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.update('loans', loan.toMap(), where: 'id = ?', whereArgs: [loan.id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'loans',
-      actionType: 'update',
-      recordId: loan.id,
-      payload: loan.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.update('loans', loan.toMap())]);
     await fetchAll();
   }
 
   Future<void> delete(String id) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    // Soft delete loan
-    await db.update('loans', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'loans',
-      actionType: 'delete',
-      recordId: id,
-      payload: {'id': id, 'isDeleted': 1},
-    );
-    // Soft delete associated payments
-    await db.update('loan_payments', {'isDeleted': 1, 'updatedAt': now}, where: 'loanId = ?', whereArgs: [id]);
+    await SyncQueue.instance.commit([
+      LocalWrite.delete('loans', id, cascade: {'loan_payments': 'loanId'}),
+    ]);
     await NotificationHelper.instance.cancelNotification(id.hashCode & 0x7FFFFFFF);
     await fetchAll();
   }
 
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('loans');
-    await db.delete('loan_payments');
-    await fetchAll();
-  }
 
   // Payment management (chỉ lấy các bản ghi chưa xóa mềm)
   Future<List<LoanPayment>> getPayments(String loanId) async {
@@ -311,29 +284,14 @@ class LoanProvider extends ChangeNotifier with SessionBound {
   }
 
   Future<void> addPayment(LoanPayment payment) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('loan_payments', payment.toMap());
-    await SyncQueue.instance.enqueue(
-      tableName: 'loan_payments',
-      actionType: 'create',
-      recordId: payment.id,
-      payload: payment.toMap(),
-    );
-
+    await SyncQueue.instance
+        .commit([LocalWrite.create('loan_payments', payment.toMap())]);
     await _recalculateLoanPaidAmount(payment.loanId);
   }
 
   Future<void> deletePayment(LoanPayment payment) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    await db.update('loan_payments', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [payment.id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'loan_payments',
-      actionType: 'delete',
-      recordId: payment.id,
-      payload: {'id': payment.id, 'isDeleted': 1},
-    );
-
+    await SyncQueue.instance
+        .commit([LocalWrite.delete('loan_payments', payment.id)]);
     await _recalculateLoanPaidAmount(payment.loanId);
   }
 

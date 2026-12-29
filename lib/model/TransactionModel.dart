@@ -248,28 +248,19 @@ class TransactionModelProxy extends ChangeNotifier with SessionBound {
 
   /// Thêm giao dịch tức thì trên RAM + ghi SQLite, đẩy SyncQueue bất đồng bộ và chỉ notify 1 lần
   Future<void> add(TransactionModel transaction) async {
-    final payload = transaction.toMap();
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('transactions_table', payload);
+    await SyncQueue.instance.commit(
+        [LocalWrite.create('transactions_table', transaction.toMap())]);
     await _ensureLookupMapsLoaded(transaction);
 
     _transactions.add(transaction);
     _transactions.sort((a, b) => b.dateEpochMs.compareTo(a.dateEpochMs));
     listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
-
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'transactions_table',
-      actionType: 'create',
-      recordId: transaction.id,
-      payload: payload,
-    ));
   }
 
   /// Cập nhật giao dịch trực tiếp trên RAM (<1ms), không đọc lại toàn bộ 3 bảng từ đĩa
   Future<void> update(TransactionModel transaction) async {
-    final payload = transaction.toMap();
-    final db = await DatabaseHelper.instance.database;
-    await db.update('transactions_table', payload, where: 'id = ?', whereArgs: [transaction.id]);
+    await SyncQueue.instance.commit(
+        [LocalWrite.update('transactions_table', transaction.toMap())]);
     await _ensureLookupMapsLoaded(transaction);
 
     final idx = _transactions.indexWhere((t) => t.id == transaction.id);
@@ -280,39 +271,17 @@ class TransactionModelProxy extends ChangeNotifier with SessionBound {
     }
     _transactions.sort((a, b) => b.dateEpochMs.compareTo(a.dateEpochMs));
     listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
-
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'transactions_table',
-      actionType: 'update',
-      recordId: transaction.id,
-      payload: payload,
-    ));
   }
 
   Future<void> delete(TransactionModel transaction) => deleteById(transaction.id);
 
   Future<void> deleteById(String id) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    await db.update('transactions_table', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
+    await SyncQueue.instance.commit([LocalWrite.delete('transactions_table', id)]);
 
     _transactions.removeWhere((t) => t.id == id);
     listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
-
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'transactions_table',
-      actionType: 'delete',
-      recordId: id,
-      payload: {'id': id, 'isDeleted': 1},
-    ));
   }
 
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('transactions_table');
-    _transactions.clear();
-    listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
-  }
 
   List<TransactionModel> getAllForBudget(int groupId, int walletId, String? fromDate, String? toDate) {
     Iterable<TransactionModel> filtered = _transactions.where((t) => t.type == 'expense');

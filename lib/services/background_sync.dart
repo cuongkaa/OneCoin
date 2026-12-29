@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:onemorecoin/services/api_service.dart';
+import 'package:onemorecoin/services/local_data.dart';
 import 'package:onemorecoin/services/sync_queue.dart';
 import 'package:onemorecoin/services/sync_service.dart';
 
@@ -28,11 +30,11 @@ class BackgroundSync with WidgetsBindingObserver {
     // Periodic sync mỗi 5 phút
     _periodicTimer = Timer.periodic(
       const Duration(minutes: 5),
-      (_) => _processQueueIfOnline(),
+      (_) => _syncOnce(),
     );
 
     // Sync ngay lần đầu
-    _processQueueIfOnline();
+    _syncOnce();
   }
 
   /// Dọn dẹp
@@ -47,75 +49,57 @@ class BackgroundSync with WidgetsBindingObserver {
     switch (state) {
       case AppLifecycleState.resumed:
         // App quay lại foreground → pull updates + process queue
-        print('[BackgroundSync] 📱 App resumed → syncing...');
-        _onAppResumed();
+        _syncOnce();
         break;
       case AppLifecycleState.paused:
         // App vào background → flush pending queue
-        print('[BackgroundSync] 💤 App paused → flushing queue...');
-        _onAppPaused();
+        _syncOnce(pull: false);
         break;
       default:
         break;
     }
   }
 
-  /// Khi app trở lại foreground
-  Future<void> _onAppResumed() async {
-    await _processQueueIfOnline();
-  }
-
-  /// Khi app vào background - cố gắng flush queue
-  Future<void> _onAppPaused() async {
-    await _processQueueIfOnline();
-  }
-
-  /// Process queue nếu đã đăng nhập tài khoản online và có item chờ đồng bộ
-  Future<void> _processQueueIfOnline() async {
+  /// Đẩy thay đổi trên máy lên rồi kéo thay đổi của thiết bị khác về.
+  Future<void> _syncOnce({bool pull = true}) async {
     try {
-      if (!await ApiService.instance.hasToken()) return;
-      final pending = await SyncQueue.instance.getPendingCount();
-      if (pending == 0) return;
-
-      final isOnline = await ApiService.instance.isServerReachable();
-      if (!isOnline) return;
-
-      await SyncQueue.instance.processQueue();
-      _lastSyncTime = DateTime.now();
-    } catch (e) {
-      print('[BackgroundSync] ❌ Sync error: $e');
-    }
-  }
-
-  /// Sync thủ công (từ UI nút "Sync Now")
-  Future<Map<String, dynamic>> syncNow() async {
-    try {
-      final isOnline = await ApiService.instance.isServerReachable();
-      if (!isOnline) {
-        return {'success': false, 'error': 'Không có kết nối mạng'};
+      if (SyncQueue.instance.paused || !await ApiService.instance.hasToken()) {
+        return;
       }
-
-      // 1. Push local changes lên server
       await SyncQueue.instance.processQueue();
-
-      // 2. Pull server data về local
-      await SyncService.instance.downloadAllData();
-
-      _lastSyncTime = DateTime.now();
-
-      final pendingCount = await SyncQueue.instance.getPendingCount();
-      final failedCount = await SyncQueue.instance.getFailedCount();
-
-      return {
-        'success': true,
-        'message': 'Đồng bộ thành công',
-        'pendingCount': pendingCount,
-        'failedCount': failedCount,
-        'lastSync': _lastSyncTime?.toIso8601String(),
-      };
+      // Chưa rõ dữ liệu trên máy của ai thì không kéo về đè lên
+      if (!pull || await LocalData.instance.owner() == null) return;
+      if (!await ApiService.instance.isServerReachable()) return;
+      if (await SyncService.instance.pullChanges()) {
+        _lastSyncTime = DateTime.now();
+      }
     } catch (e) {
-      return {'success': false, 'error': 'Lỗi đồng bộ: $e'};
+      debugPrint('[BackgroundSync] Lỗi đồng bộ: $e');
     }
+  }
+
+  /// Đồng bộ khi người dùng bấm nút. Trả về null nếu xong, ngược lại là lý do.
+  Future<String?> syncNow() async {
+    if (!await ApiService.instance.hasToken() ||
+        await LocalData.instance.owner() == null) {
+      return 'Hãy đăng nhập tài khoản đám mây để đồng bộ.';
+    }
+    ApiService.instance.resetReachabilityCache();
+    if (!await ApiService.instance.isServerReachable()) {
+      return 'Không kết nối được máy chủ.';
+    }
+    await SyncQueue.instance.retryFailed();
+    final status = SyncQueue.instance.status.value;
+    if (status.pending > 0) {
+      return 'Còn ${status.pending} thay đổi chưa gửi được, app sẽ tự thử lại.';
+    }
+    if (!await SyncService.instance.pullChanges()) {
+      return 'Chưa tải được dữ liệu mới, vui lòng thử lại.';
+    }
+    _lastSyncTime = DateTime.now();
+    return status.failed > 0
+        ? 'Máy chủ từ chối ${status.failed} thay đổi.'
+        : null;
   }
 
   /// Lấy thời gian sync cuối cùng

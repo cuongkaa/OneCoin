@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:onemorecoin/services/sync_service.dart';
 import 'package:onemorecoin/utils/database_helper.dart';
 import 'package:onemorecoin/utils/id_generator.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -54,9 +55,11 @@ class LocalData {
     return value.isEmpty ? null : value;
   }
 
-  Future<void> setOwner(String? userId) async =>
-      (await SharedPreferences.getInstance())
-          .setString(_ownerKey, userId ?? '');
+  Future<void> setOwner(String? userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_ownerKey, userId ?? '');
+    if (userId == null) await SyncService.instance.forgetCursor();
+  }
 
   /// Bản cài cũ chưa ghi chủ dữ liệu: suy ra một lần từ phiên đang lưu.
   Future<void> migrateOwner() async {

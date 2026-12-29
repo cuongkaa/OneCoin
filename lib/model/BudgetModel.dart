@@ -171,15 +171,7 @@ class BudgetModelProxy extends ChangeNotifier with SessionBound {
   }
 
   Future<void> deleteById(int id) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    await db.update('budgets', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'budgets',
-      actionType: 'delete',
-      recordId: id.toString(),
-      payload: {'id': id, 'isDeleted': 1},
-    );
+    await SyncQueue.instance.commit([LocalWrite.delete('budgets', id)]);
     await fetchAll();
   }
 
@@ -209,26 +201,14 @@ class BudgetModelProxy extends ChangeNotifier with SessionBound {
   int getId() => newClientId(_budgets.map((e) => e.id));
 
   Future<void> add(BudgetModel budget) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('budgets', budget.toMap());
-    await SyncQueue.instance.enqueue(
-      tableName: 'budgets',
-      actionType: 'create',
-      recordId: budget.id.toString(),
-      payload: budget.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.create('budgets', budget.toMap())]);
     await fetchAll();
   }
 
   Future<void> update(BudgetModel budget) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.update('budgets', budget.toMap(), where: 'id = ?', whereArgs: [budget.id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'budgets',
-      actionType: 'update',
-      recordId: budget.id.toString(),
-      payload: budget.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.update('budgets', budget.toMap())]);
     await fetchAll();
   }
 
@@ -236,9 +216,4 @@ class BudgetModelProxy extends ChangeNotifier with SessionBound {
     await deleteById(budget.id);
   }
 
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('budgets');
-    await fetchAll();
-  }
 }

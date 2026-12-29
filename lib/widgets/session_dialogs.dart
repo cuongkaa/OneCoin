@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:onemorecoin/model/StorageStage.dart';
+import 'package:onemorecoin/services/background_sync.dart';
 import 'package:onemorecoin/services/local_data.dart';
+import 'package:onemorecoin/services/sync_queue.dart';
 import 'package:onemorecoin/utils/theme_provider.dart';
 
 /// Hỏi cách xử lý dữ liệu đang có trên máy trước khi vào tài khoản đám mây.
@@ -103,4 +105,78 @@ Future<bool> confirmAndLogout(
     if (action == null) return false;
     force = action == 'force';
   }
+}
+
+/// Hỏi lại mật khẩu tài khoản trước khi xoá dữ liệu trên đám mây.
+Future<String?> askPasswordToWipe(BuildContext context) async {
+  final controller = TextEditingController();
+  final password = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Xoá cả dữ liệu trên đám mây'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Text('Ví, giao dịch, ngân sách, vay nợ và nhắc nhở sẽ bị xoá '
+              'vĩnh viễn trên mọi thiết bị. Nhập mật khẩu tài khoản để xác nhận.'),
+          const SizedBox(height: 12),
+          TextField(
+            controller: controller,
+            obscureText: true,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Mật khẩu'),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(ctx),
+          child: const Text('Huỷ'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, controller.text),
+          style: TextButton.styleFrom(foregroundColor: AppPalette.expense),
+          child: const Text('Xoá vĩnh viễn'),
+        ),
+      ],
+    ),
+  );
+  return (password == null || password.isEmpty) ? null : password;
+}
+
+/// Đồng bộ ngay; nếu có mục bị máy chủ từ chối thì cho thử lại hoặc bỏ.
+Future<void> syncFromProfile(BuildContext context) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final failed = SyncQueue.instance.status.value.failed;
+  if (failed > 0) {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Thay đổi không đồng bộ được'),
+        content: Text('Máy chủ từ chối $failed thay đổi. Bạn có thể thử lại, '
+            'hoặc bỏ các thay đổi này và dùng dữ liệu trên máy chủ.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Đóng'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            style: TextButton.styleFrom(foregroundColor: AppPalette.expense),
+            child: const Text('Bỏ thay đổi'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'retry'),
+            child: const Text('Thử lại'),
+          ),
+        ],
+      ),
+    );
+    if (action == null) return;
+    if (action == 'discard') await SyncQueue.instance.discardFailed();
+  }
+  messenger.showSnackBar(const SnackBar(
+      content: Text('Đang đồng bộ...'), duration: Duration(seconds: 1)));
+  final error = await BackgroundSync.instance.syncNow();
+  messenger.showSnackBar(SnackBar(content: Text(error ?? 'Đã đồng bộ xong')));
 }

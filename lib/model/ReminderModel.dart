@@ -93,32 +93,15 @@ class ReminderProvider extends ChangeNotifier with SessionBound {
   }
 
   Future<void> addReminder(Reminder reminder) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('reminders', reminder.toMap());
-    await SyncQueue.instance.enqueue(
-      tableName: 'reminders',
-      actionType: 'create',
-      recordId: reminder.id,
-      payload: reminder.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.create('reminders', reminder.toMap())]);
     _reminders.add(reminder);
     notifyListeners();
   }
 
   Future<void> updateReminder(Reminder reminder) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.update(
-      'reminders',
-      reminder.toMap(),
-      where: 'id = ?',
-      whereArgs: [reminder.id],
-    );
-    await SyncQueue.instance.enqueue(
-      tableName: 'reminders',
-      actionType: 'update',
-      recordId: reminder.id,
-      payload: reminder.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.update('reminders', reminder.toMap())]);
     final index = _reminders.indexWhere((r) => r.id == reminder.id);
     if (index != -1) {
       _reminders[index] = reminder;
@@ -127,25 +110,11 @@ class ReminderProvider extends ChangeNotifier with SessionBound {
   }
 
   Future<void> deleteReminder(String id) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    await db.update('reminders', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'reminders',
-      actionType: 'delete',
-      recordId: id,
-      payload: {'id': id, 'isDeleted': 1},
-    );
+    await SyncQueue.instance.commit([LocalWrite.delete('reminders', id)]);
     _reminders.removeWhere((r) => r.id == id);
     notifyListeners();
   }
 
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('reminders');
-    _reminders.clear();
-    notifyListeners();
-  }
 
   /// Map reminder type to a matching expense group
   Future<int> _getGroupIdForType(String type, GroupModelProxy groupProxy) async {

@@ -511,20 +511,23 @@ class ApiService {
     }
   }
 
-  Future<Map<String, dynamic>> delete(String url) async {
+  Future<Map<String, dynamic>> delete(String url,
+      {Map<String, dynamic>? body, Duration timeout = _requestTimeout}) async {
     await ApiConfig.ensureLoaded();
     if (ApiConfig.isOfflineOnlyMode) {
       return {'success': false, 'networkError': true, 'error': 'Offline mode'};
     }
     try {
       var response = await _client
-          .delete(Uri.parse(url), headers: await _headers())
-          .timeout(_requestTimeout);
+          .delete(Uri.parse(url), headers: await _headers(),
+              body: body == null ? null : jsonEncode(body))
+          .timeout(timeout);
 
       if (response.statusCode == 401 && await _tryRefreshToken()) {
         response = await _client
-            .delete(Uri.parse(url), headers: await _headers())
-            .timeout(_requestTimeout);
+            .delete(Uri.parse(url), headers: await _headers(),
+              body: body == null ? null : jsonEncode(body))
+            .timeout(timeout);
       }
       _markReachable(response.statusCode < 500);
       return {
@@ -548,5 +551,13 @@ class ApiService {
   Future<Map<String, dynamic>> syncUpload(Map<String, dynamic> allData) =>
       post(ApiConfig.syncUpload, allData, timeout: _bulkSyncTimeout);
 
-  Future<Map<String, dynamic>> syncDownload() => get(ApiConfig.syncDownload, timeout: _bulkSyncTimeout);
+  /// [since]: chỉ lấy thay đổi kể từ mốc `syncedAt` của lần tải trước.
+  Future<Map<String, dynamic>> syncDownload({String? since}) => get(
+      since == null
+          ? ApiConfig.syncDownload
+          : '${ApiConfig.syncDownload}?since=${Uri.encodeQueryComponent(since)}',
+      timeout: _bulkSyncTimeout);
+
+  Future<Map<String, dynamic>> wipeCloudData(String password) =>
+      delete(ApiConfig.syncData, body: {'password': password}, timeout: _bulkSyncTimeout);
 }

@@ -28,8 +28,7 @@ void main() {
 
   Future<void> flush() async {
     await settle();
-    ApiService.instance.resetReachabilityCache();
-    await SyncQueue.instance.processQueue();
+    await SyncQueue.instance.flushNow();
   }
 
   test('P0-1: đổi tài khoản không lộ và không ghi đè dữ liệu người trước',

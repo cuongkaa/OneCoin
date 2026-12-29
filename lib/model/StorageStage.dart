@@ -791,6 +791,43 @@ class StorageStageProxy extends ChangeNotifier {
     return const LogoutResult.done();
   }
 
+  /// Dữ liệu trên máy có bản trên đám mây không (quyết định cách "Xoá tất cả").
+  Future<bool> hasCloudData() async => await LocalData.instance.owner() != null;
+
+  /// Xoá toàn bộ dữ liệu trên máy và trên đám mây, vẫn giữ tài khoản.
+  /// Trả về null nếu xong, ngược lại là lý do và KHÔNG có gì bị xoá.
+  Future<String?> deleteAllData({String? password}) async {
+    if (await hasCloudData()) {
+      if (!await ApiService.instance.hasToken()) {
+        return 'Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại rồi thử lại.';
+      }
+      SyncQueue.instance.paused = true;
+      try {
+        final result = await ApiService.instance.wipeCloudData(password ?? '');
+        if (result['success'] != true) {
+          final data = result['data'];
+          if (result['statusCode'] == 404) {
+            return 'Máy chủ chưa hỗ trợ xoá dữ liệu. Vui lòng thử lại sau.';
+          }
+          return (data is Map ? data['error']?.toString() : null) ??
+              result['error']?.toString() ??
+              'Không xoá được dữ liệu trên máy chủ.';
+        }
+        await DatabaseHelper.instance.clearUserData();
+        await SyncService.instance.downloadAllData();
+      } finally {
+        SyncQueue.instance.paused = false;
+      }
+    } else {
+      await DatabaseHelper.instance.clearUserData();
+    }
+    await NotificationHelper.instance.cancelAll();
+    await SyncQueue.instance.refreshStatus();
+    SessionEvents.instance.notifyClosed();
+    await SessionEvents.instance.notifyOpened();
+    return null;
+  }
+
   Future<void> checkOnlineStatus() async {
     _isOnline = await ApiService.instance.isServerReachable();
     notifyListeners();

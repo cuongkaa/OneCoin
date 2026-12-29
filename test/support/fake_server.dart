@@ -78,13 +78,29 @@ class FakeServer {
 
     final parts = path.split('/').where((p) => p.isNotEmpty).toList();
     if (path == '/sync/download') {
+      final since = int.tryParse(req.uri.queryParameters['since'] ?? '');
       return _reply(req, 200, {
         for (final t in FakeAccount.tables)
-          t: account.data[t]!.values
-              .where((r) => r['isDeleted'] != true && r['isDeleted'] != 1)
-              .toList(),
-        'syncedAt': DateTime.now().toUtc().toIso8601String(),
+          t: [
+            for (final e in account.data[t]!.entries)
+              if (since == null
+                  ? e.value['isDeleted'] != true && e.value['isDeleted'] != 1
+                  : (account.versions['$t/${e.key}'] ?? 0) > since)
+                e.value
+          ],
+        'syncedAt': '${account.version}',
       });
+    }
+    if (path == '/sync/data' && req.method == 'DELETE') {
+      if (body['password'] != account.password) {
+        return _reply(req, 403, {'error': 'Mật khẩu không đúng'});
+      }
+      for (final t in FakeAccount.tables) {
+        for (final id in account.data[t]!.keys) {
+          account.put(t, {'id': id, 'isDeleted': true});
+        }
+      }
+      return _reply(req, 200, {'message': 'ok'});
     }
     if (path == '/sync/upload') {
       for (final t in FakeAccount.tables) {
@@ -103,7 +119,13 @@ class FakeServer {
     }
     if (table != null && req.method == 'PUT') {
       final row = account.data[table]![parts.last];
-      if (row != null) row.addAll(body);
+      if (row == null) return _reply(req, 404, {'error': 'không có'});
+      final base = body.remove('balanceBase') as num?;
+      if (base != null) {
+        body['balance'] =
+            (row['balance'] as num) + (body['balance'] as num) - base;
+      }
+      account.put(table, {...body, 'id': row['id']});
       return _reply(req, 200, {'message': 'ok'});
     }
     return _reply(req, 200, {'message': 'ok'});
@@ -134,6 +156,10 @@ class FakeAccount {
   final String username;
   final String password;
   bool locked = false;
+
+  /// Số thứ tự thay đổi, đóng vai trò "updatedAt" của máy chủ thật.
+  int version = 0;
+  final Map<String, int> versions = {};
   final Map<String, Map<String, Map<String, dynamic>>> data = {
     for (final t in tables) t: {},
   };
@@ -142,7 +168,9 @@ class FakeAccount {
     final id = row['id'].toString();
     (data[table]![id] ??= {})
       ..addAll(row)
-      ..remove('requestId');
+      ..remove('requestId')
+      ..remove('editAgeMs');
+    versions['$table/$id'] = ++version;
   }
 
   Map<String, dynamic>? row(String table, Object id) => data[table]!['$id'];

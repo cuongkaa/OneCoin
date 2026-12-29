@@ -111,12 +111,6 @@ class AppNotificationProvider extends ChangeNotifier with SessionBound {
     await db.delete('app_notifications', where: 'id = ?', whereArgs: [id]);
   }
 
-  Future<void> deleteAll() async {
-    _notifications.clear();
-    notifyListeners();
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('app_notifications');
-  }
 
   Future<void> addNotification(AppNotificationModel notification) async {
     _notifications.insert(0, notification);
