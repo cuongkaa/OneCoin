@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:onemorecoin/model/TransactionModel.dart';
 import 'package:onemorecoin/services/api_service.dart';
 import 'package:onemorecoin/services/api_config.dart';
@@ -20,6 +21,7 @@ class TestEnv {
     final dir = await Directory.systemTemp.createTemp('onecoin_test_');
     await databaseFactory.setDatabasesPath(dir.path);
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
     SessionEvents.instance.reset();
     await ApiConfig.setServerConfig(
       customUrl: serverUrl ?? 'http://127.0.0.1:1',

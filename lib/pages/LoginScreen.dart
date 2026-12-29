@@ -91,12 +91,16 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate() || _isSubmitting) return;
     setState(() => _isSubmitting = true);
     final storageStage = context.read<StorageStageProxy>();
-    await storageStage.provisionLocalAccountAndLogin(
+    final error = await storageStage.provisionLocalAccountAndLogin(
       username: _usernameController.text.trim(),
       password: _passwordController.text,
     );
     if (!mounted) return;
-    setState(() => _isSubmitting = false);
+    setState(() {
+      _isSubmitting = false;
+      _errorMessage = error;
+    });
+    if (error != null) return;
     _navigateAfterAuth(storageStage);
   }
 

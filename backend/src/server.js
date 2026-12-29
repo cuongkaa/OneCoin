@@ -70,16 +70,17 @@ app.use((req, res, next) => {
   next();
 });
 
+// Trình duyệt ở nguồn lạ không được gọi API trên production trừ khi khai báo
+// CORS_ORIGINS (phân cách bằng dấu phẩy). App Android/iOS không chịu ảnh hưởng.
 const allowedOrigins = process.env.CORS_ORIGINS
-  ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim())
-  : true;
+  ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+  : !isProduction;
 
 app.use(
   cors({
     origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
-    credentials: true,
   })
 );
 
@@ -185,15 +186,17 @@ app.use((err, req, res, next) => {
 
 // Start server
 if (require.main === module) {
+  const missing = ['JWT_SECRET', 'DATABASE_URL'].filter((name) => !process.env[name]);
+  if (missing.length > 0) {
+    console.error(`❌ Thiếu biến môi trường: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+  if (isProduction && !process.env.CORS_ORIGINS) {
+    console.warn('⚠️ Chưa đặt CORS_ORIGINS: bản web sẽ không gọi được API (app di động vẫn chạy).');
+  }
+
   app.listen(PORT, () => {
     console.log(`🚀 OnMoreCoin API Server running on port ${PORT}`);
-    if (!process.env.JWT_SECRET) {
-      console.error('❌ CRITICAL: JWT_SECRET environment variable is missing!');
-    }
-    if (!process.env.DATABASE_URL) {
-      console.error('❌ WARNING: DATABASE_URL environment variable is missing!');
-    }
-
     initDatabase()
       .then(() => {
         console.log('✅ Database tables initialized successfully');

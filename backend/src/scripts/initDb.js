@@ -217,6 +217,8 @@ async function initDatabase() {
       ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "userAgent" VARCHAR(500);
       ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMP;
       ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP DEFAULT NOW();
+      -- Token cũ lưu dạng uuid 36 ký tự: đổi sang bản băm SHA-256, người dùng không bị đăng xuất
+      UPDATE refresh_tokens SET token = encode(sha256(token::bytea), 'hex') WHERE length(token) = 36;
     `);
 
     // "editedAt": thời điểm người dùng sửa (ms), để thiết bị gửi muộn không ghi đè bản mới hơn

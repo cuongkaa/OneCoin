@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
+import 'package:onemorecoin/services/token_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_config.dart';
 
@@ -16,6 +17,7 @@ class ApiService {
   String? _refreshToken;
   String? _cachedDeviceId;
   bool _tokensLoaded = false;
+  final TokenStore _store = TokenStore();
   Future<bool>? _refreshFuture;
 
   bool? _cachedReachable;
@@ -60,8 +62,10 @@ class ApiService {
     await ApiConfig.ensureLoaded();
     if (_tokensLoaded) return;
     final prefs = await SharedPreferences.getInstance();
-    _accessToken = prefs.getString('jwt_token');
-    _refreshToken = prefs.getString('refresh_token');
+    final tokens = await _store.read();
+    if (_tokensLoaded) return; // vừa đăng nhập/đăng xuất trong lúc đọc
+    _accessToken = tokens.access;
+    _refreshToken = tokens.refresh;
     _cachedDeviceId = prefs.getString('device_id');
     _tokensLoaded = true;
   }
@@ -83,25 +87,22 @@ class ApiService {
     _accessToken = accessToken;
     _refreshToken = refreshToken;
     _tokensLoaded = true;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('jwt_token', accessToken);
-    await prefs.setString('refresh_token', refreshToken);
-  }
-
-  Future<void> saveToken(String token) async {
-    _accessToken = token;
-    _tokensLoaded = true;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('jwt_token', token);
+    await _store.write(access: accessToken, refresh: refreshToken);
   }
 
   Future<void> clearToken() async {
     _accessToken = null;
     _refreshToken = null;
     _tokensLoaded = true;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('jwt_token');
-    await prefs.remove('refresh_token');
+    await _store.clear();
+  }
+
+  /// Thu hồi phiên trên máy chủ; lỗi mạng thì bỏ qua (token tự hết hạn).
+  Future<void> revokeSession() async {
+    await _ensureTokensLoaded();
+    final refreshToken = _refreshToken;
+    if (refreshToken == null) return;
+    await post(ApiConfig.logout, {'refreshToken': refreshToken});
   }
 
   Future<bool> hasToken() async {
