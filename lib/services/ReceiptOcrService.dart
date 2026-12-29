@@ -1,3 +1,4 @@
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -445,9 +446,7 @@ class ReceiptOcrService {
     final rawAmt = map['totalAmount'];
     final visionAmount = rawAmt is num
         ? rawAmt.toDouble()
-        : (double.tryParse(
-                rawAmt?.toString().replaceAll(RegExp(r'[^0-9.]'), '') ?? '') ??
-            0.0);
+        : (parseMoney(rawAmt?.toString()) ?? 0.0);
     final rawDate = map['transactionDate']?.toString();
     final parsedDate = rawDate != null ? DateTime.tryParse(rawDate) : null;
     final conf = map['confidence'] is num

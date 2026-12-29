@@ -1,3 +1,4 @@
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -137,9 +138,7 @@ class _AiSetupWizardScreenState extends State<AiSetupWizardScreen>
       final walletName = _walletNameController.text.trim().isEmpty
           ? 'Chi Tiêu Hàng Ngày'
           : _walletNameController.text.trim();
-      final initBalance = double.tryParse(
-            _walletBalanceController.text.replaceAll(RegExp(r'[^0-9.]'), ''),
-          ) ??
+      final initBalance = parseMoney(_walletBalanceController.text) ??
           0.0;
       final wallets = walletProxy.getAll();
       if (wallets.isNotEmpty &&

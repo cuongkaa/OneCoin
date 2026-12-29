@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/model/LoanModel.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
 import 'package:onemorecoin/utils/Utils.dart';
@@ -113,8 +114,7 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     final s = S.of(context);
-    final amountText = _amountController.text.replaceAll(RegExp(r'[^0-9.]'), '');
-    final amount = double.tryParse(amountText) ?? 0;
+    final amount = parseMoney(_amountController.text) ?? 0;
 
     if (amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -433,26 +433,7 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
                   controller: _amountController,
                   keyboardType: TextInputType.number,
                   inputFormatters: [
-                    TextInputFormatter.withFunction((oldValue, newValue) {
-                      if (newValue.text.isEmpty) return newValue;
-                      String cleanText = newValue.text.replaceAll(RegExp(r'[^0-9.]'), '');
-                      if (cleanText.indexOf('.') != cleanText.lastIndexOf('.')) {
-                        return oldValue;
-                      }
-                      double? val = double.tryParse(cleanText);
-                      if (val != null && !cleanText.endsWith('.')) {
-                        String formatted = NumberFormat.currency(
-                          customPattern: '###,###',
-                          symbol: "",
-                          decimalDigits: 0,
-                        ).format(val);
-                        return newValue.copyWith(
-                          text: formatted.trim(),
-                          selection: TextSelection.collapsed(offset: formatted.trim().length),
-                        );
-                      }
-                      return newValue.copyWith(text: cleanText);
-                    }),
+                    MoneyInputFormatter(),
                   ],
                   decoration: InputDecoration(
                     labelText: s.get('amount') ?? 'Số tiền',

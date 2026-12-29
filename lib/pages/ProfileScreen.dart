@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/pages/Onboarding/AiSetupWizardScreen.dart';
 import 'package:onemorecoin/pages/Onboarding/WelcomeCarouselScreen.dart';
 import 'package:onemorecoin/pages/Profile/ProfileSecurity.dart';
@@ -243,9 +244,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               onPressed: () async {
                                 final n = nameCtrl.text.trim();
                                 if (n.isNotEmpty) {
-                                  final b = double.tryParse(balCtrl.text
-                                          .replaceAll(
-                                              RegExp(r'[^0-9.]'), '')) ??
+                                  final b = parseMoney(balCtrl.text) ??
                                       0;
                                   await walletProxy.add(
                                     WalletModel(

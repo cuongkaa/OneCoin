@@ -3,6 +3,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/commons/Constants.dart';
 import 'package:onemorecoin/model/BudgetModel.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
@@ -448,18 +449,12 @@ class _AddBudgetState extends State<AddBudget> {
                                             controller: amountField,
                                             focusNode: _amountFocusNode,
                                             maxLength: Constants.MAX_LENGTH_AMOUNT_INPUT,
-                                            inputFormatters: [TextInputFormatter.withFunction((oldValue, newValue)  {
-                                              String value = newValue.text.isEmpty ? "0" : Utils.currencyFormat(Utils.unCurrencyFormat(newValue.text), withoutUnit: true, rawFormat: true);
-                                              return newValue.copyWith(
-                                                  text: value,
-                                                  selection: TextSelection.collapsed(offset: value.length)
-                                              );
-                                            })],
+                                            inputFormatters: [MoneyInputFormatter(emptyText: '0')],
                                             validator: (value) {
                                               if (value == null || value.trim().isEmpty) {
                                                 return s.get('please_enter_budget_amount') ?? 'Vui lòng nhập số tiền định mức';
                                               }
-                                              double? amountVal = double.tryParse(value.replaceAll(RegExp(r'[^0-9]'), ''));
+                                              double? amountVal = parseMoney(value);
                                               if (amountVal == null || amountVal <= 0) {
                                                 return s.get('amount_greater_than_0') ?? 'Số tiền phải lớn hơn 0';
                                               }

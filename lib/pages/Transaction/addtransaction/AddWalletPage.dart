@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/commons/Constants.dart';
 import 'package:provider/provider.dart';
 
@@ -206,18 +207,12 @@ class _AddWalletPageState extends State<AddWalletPage> {
                           keyboardType: TextInputType.number,
                           controller: inputBalance,
                           maxLength: Constants.MAX_LENGTH_AMOUNT_INPUT,
-                          inputFormatters: [TextInputFormatter.withFunction((oldValue, newValue)  {
-                                String value = newValue.text.isEmpty ? "0" : Utils.currencyFormat(Utils.unCurrencyFormat(newValue.text), withoutUnit: true, rawFormat: true);
-                            return newValue.copyWith(
-                                text: value,
-                                selection: TextSelection.collapsed(offset: value.length)
-                            );
-                          })],
+                          inputFormatters: [MoneyInputFormatter(emptyText: '0')],
                           validator: (value) {
                             if (value == null || value.trim().isEmpty) {
                               return S.of(context).get('please_enter_balance') ?? 'Vui lòng nhập số dư';
                             }
-                            double? amount = double.tryParse(value.replaceAll(RegExp(r'[^0-9]'), ''));
+                            double? amount = parseMoney(value);
                             if (amount == null || amount < 0) {
                               return S.of(context).get('invalid_balance') ?? 'Số dư không hợp lệ';
                             }

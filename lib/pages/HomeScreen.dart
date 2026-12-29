@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/model/AppNotificationModel.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
 import 'package:onemorecoin/model/StorageStage.dart';
@@ -212,9 +213,7 @@ class _HomeScreenState extends State<HomeScreen>
                       onPressed: () async {
                         final name = nameCtrl.text.trim();
                         if (name.isEmpty) return;
-                        final bal = double.tryParse(
-                              balCtrl.text.replaceAll(RegExp(r'[^0-9.-]'), ''),
-                            ) ??
+                        final bal = parseMoney(balCtrl.text) ??
                             0.0;
                         final walletProxy = context.read<WalletModelProxy>();
                         final txProxy = context.read<TransactionModelProxy>();

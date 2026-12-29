@@ -1,3 +1,4 @@
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -628,9 +629,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   const SizedBox(height: 18),
                   ElevatedButton(
                     onPressed: () async {
-                      final amt = double.tryParse(
-                            amountCtrl.text.replaceAll(RegExp(r'[^0-9.]'), ''),
-                          ) ??
+                      final amt = parseMoney(amountCtrl.text) ??
                           0;
                       if (amt <= 0 || fromId == toId) return;
                       final src = walletProxy.getById(fromId);
@@ -724,9 +723,7 @@ class _ChatScreenState extends State<ChatScreen> {
             ElevatedButton(
               onPressed: () async {
                 final title = titleCtrl.text.trim();
-                final amt = double.tryParse(
-                      amountCtrl.text.replaceAll(RegExp(r'[^0-9.]'), ''),
-                    ) ??
+                final amt = parseMoney(amountCtrl.text) ??
                     0;
                 if (title.isEmpty || amt <= 0) return;
 

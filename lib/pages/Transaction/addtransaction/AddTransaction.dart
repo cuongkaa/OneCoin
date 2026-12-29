@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
 import 'package:onemorecoin/model/StorageStage.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
@@ -22,7 +23,6 @@ import '../../../Objects/AlertDiaLogItem.dart';
 import '../../../model/TransactionModel.dart';
 import 'package:onemorecoin/utils/currency_provider.dart';
 import 'package:onemorecoin/services/SmartCategorizerService.dart';
-import 'package:intl/intl.dart';
 import 'ReceiptScanScreen.dart';
 
 class AddTransaction extends StatefulWidget {
@@ -471,37 +471,8 @@ class _AddTransactionState extends State<AddTransaction> {
     }
   }
 
-  static final NumberFormat _amountWholeFormatter =
-      NumberFormat.currency(customPattern: '###,###', symbol: "", decimalDigits: 0);
-  static final List<TextInputFormatter> _cachedAmountInputFormatters = [
-    TextInputFormatter.withFunction((oldValue, newValue) {
-      if (newValue.text.isEmpty) {
-        return newValue.copyWith(text: "0", selection: const TextSelection.collapsed(offset: 1));
-      }
-      String cleanText = newValue.text.replaceAll(RegExp(r'[^0-9.]'), '');
-      if (cleanText.indexOf('.') != cleanText.lastIndexOf('.')) return oldValue;
-      if (cleanText.startsWith('.')) cleanText = '0$cleanText';
-      if (cleanText.endsWith('.') || cleanText.contains('.0')) {
-        return newValue.copyWith(text: cleanText, selection: TextSelection.collapsed(offset: cleanText.length));
-      }
-      final double? val = double.tryParse(cleanText);
-      if (val != null) {
-        String formatted;
-        if (cleanText.contains('.')) {
-          final List<String> parts = cleanText.split('.');
-          final String wholePart = parts[0];
-          String decimalPart = parts.length > 1 ? parts[1] : '';
-          if (decimalPart.length > 2) decimalPart = decimalPart.substring(0, 2);
-          final double wholeVal = double.tryParse(wholePart) ?? 0;
-          final String formattedWhole = _amountWholeFormatter.format(wholeVal);
-          formatted = '$formattedWhole.$decimalPart';
-        } else {
-          formatted = _amountWholeFormatter.format(val);
-        }
-        return newValue.copyWith(text: formatted.trim(), selection: TextSelection.collapsed(offset: formatted.trim().length));
-      }
-      return newValue;
-    })
+  late final List<TextInputFormatter> _amountInputFormatters = [
+    MoneyInputFormatter(decimals: () => _currency == 'USD', emptyText: '0'),
   ];
 
   @override
@@ -524,7 +495,7 @@ class _AddTransactionState extends State<AddTransaction> {
     final iconColor = isDark ? Colors.grey[400]! : Colors.grey[600]!;
     final accentColor = const Color(0xFF1976D2); // Brand Blue
 
-    final amountInputFormatters = _cachedAmountInputFormatters;
+    final amountInputFormatters = _amountInputFormatters;
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).requestFocus(FocusNode()),
@@ -692,7 +663,7 @@ class _AddTransactionState extends State<AddTransaction> {
                                   ),
                                   validator: (value) {
                                     if (value == null || value.trim().isEmpty) return s.get('please_enter_amount') ?? 'Vui lòng nhập số tiền';
-                                    double? val = double.tryParse(value.replaceAll(RegExp(r'[^0-9.]'), ''));
+                                    double? val = parseMoney(value);
                                     if (val == null || val <= 0) return s.get('amount_greater_than_0') ?? 'Số tiền phải > 0';
                                     return null;
                                   },

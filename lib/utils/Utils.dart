@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/model/BudgetModel.dart';
 import 'package:onemorecoin/model/TransactionModel.dart';
 import 'package:onemorecoin/utils/MyDateUtils.dart';
@@ -346,9 +347,7 @@ class Utils {
   }
 
   static double unCurrencyFormat(String amount) {
-    String result = amount.replaceAll(RegExp(r'[^\d.-]'), "");
-    if (result.isEmpty || result == '-' || result == '.') return 0.0;
-    return double.parse(result);
+    return parseMoney(amount) ?? 0.0;
   }
 
 
