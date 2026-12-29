@@ -125,7 +125,7 @@ class OfflineReceiptResult {
       totalAmount: qr.totalAmount,
       rawText: qr.rawPayload,
       merchantName: qr.merchantName ?? qr.bankName,
-      transactionDate: qr.transactionDate ?? DateTime.now(),
+      transactionDate: qr.transactionDate,
       confidence: qr.confidence,
       scanMethod: qr.format == QrInvoiceFormat.vietQrEmv
           ? 'vietqr_emv'
@@ -718,14 +718,14 @@ class ReceiptOcrService {
         continue;
       }
       if (asciiKeywordRegex.hasMatch(asciiLine)) {
-        double? amount =
+        double? amount = _extractExplicitVnd(lines[i]) ??
             _extractNumberFromText(lines[i], allowKeywordLine: true);
-        if (amount != null && _isValidAmount(amount)) return amount;
+        if (amount != null && _isValidTotal(lines[i], amount)) return amount;
 
         if (i + 1 < lines.length) {
-          amount =
+          amount = _extractExplicitVnd(lines[i + 1]) ??
               _extractNumberFromText(lines[i + 1], allowKeywordLine: true);
-          if (amount != null && _isValidAmount(amount)) {
+          if (amount != null && _isValidTotal(lines[i + 1], amount)) {
             return amount;
           }
         }
@@ -747,7 +747,7 @@ class ReceiptOcrService {
       for (final m in formattedMatches) {
         final v =
             double.tryParse(m.group(0)!.replaceAll(RegExp(r'[.,]'), ''));
-        if (v != null && _isValidAmount(v) && v > maxFormattedThousand) {
+        if (v != null && v <= _maxTotal && v > maxFormattedThousand) {
           maxFormattedThousand = v;
         }
       }
@@ -794,6 +794,35 @@ class ReceiptOcrService {
       }
     }
     return largestPlain;
+  }
+
+  static const double _maxTotal = 1000000000;
+  static final _formattedNumber =
+      RegExp(r'(?<!\d)\d{1,3}(?:[.,]\d{3})+(?!\d)');
+
+  /// Số có ghi rõ đơn vị tiền ("35.650 đ", "999 đ"): lấy số lớn nhất trên dòng.
+  static double? _extractExplicitVnd(String text) {
+    double? largest;
+    for (final m in RegExp(
+            r'(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:đồng|đ|vnđ|vnd)(?![a-zà-ỹ\d])',
+            caseSensitive: false)
+        .allMatches(text)) {
+      final value =
+          double.tryParse(m.group(1)!.replaceAll(RegExp(r'[.,]'), ''));
+      if (value != null && (largest == null || value > largest)) {
+        largest = value;
+      }
+    }
+    return largest;
+  }
+
+  /// Trên dòng "Tổng tiền", số có dấu phân cách nghìn hoặc đơn vị tiền là đáng
+  /// tin nên giữ nguyên số lẻ; chỉ số viết liền trơn mới phải lọc nhiễu.
+  static bool _isValidTotal(String line, double amount) {
+    if (amount <= 0 || amount > _maxTotal) return false;
+    return _extractExplicitVnd(line) != null ||
+        _formattedNumber.hasMatch(line) ||
+        _isValidAmount(amount);
   }
 
   static bool _isValidAmount(double amount) {

@@ -75,7 +75,8 @@ class FinancialForecastService {
       return from != null &&
           to != null &&
           !now.isBefore(DateTime(from.year, from.month, from.day)) &&
-          !now.isAfter(DateTime(to.year, to.month, to.day)) &&
+          // Hết ngày `to` mới tính là quá hạn, không phải từ 00:00 của ngày đó.
+          now.isBefore(DateTime(to.year, to.month, to.day + 1)) &&
           (b['budgetType'] == null || b['budgetType'] == 'month') &&
           from.year == now.year &&
           from.month == now.month &&

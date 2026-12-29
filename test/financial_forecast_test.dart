@@ -79,4 +79,17 @@ void main() {
     expect(result.projectedTotal, lessThan(7000000));
     expect(result.risk, isNot(RiskLevel.danger));
   });
+
+  test('vẫn dự báo trong ngày cuối tháng, hết hạn sang tháng sau', () {
+    final tx = [
+      {'amount': 90000, 'date': '2026-04-05'}
+    ];
+    final last = FinancialForecastService.calculate(
+        tx, [budget], DateTime(2026, 4, 30, 9))!;
+    expect(last.daysRemaining, 0);
+    expect(last.projectedTotal, 90000);
+    expect(
+        FinancialForecastService.calculate(tx, [budget], DateTime(2026, 5, 1)),
+        isNull);
+  });
 }

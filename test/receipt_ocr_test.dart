@@ -59,4 +59,22 @@ void main() {
     expect(result.totalAmount, 65000);
     expect(result.confidence, greaterThanOrEqualTo(0.9));
   });
+
+  test('giữ số lẻ, tổng tiền lớn và vẫn lọc nhiễu', () {
+    double total(String s) => OfflineReceiptResult.fromText(s).totalAmount;
+    expect(total('WinMart\nTổng cộng: 187.450 đ'), 187450);
+    expect(total('WinMart\nTổng cộng: 187.450'), 187450);
+    expect(total('Shop\nTổng cộng: 150.000.000 đ'), 150000000);
+    expect(total('Shop\nTổng tiền: 2.000 đ'), 2000);
+    expect(total('Shop\nThanh toán 1295\nCơm 35.000'), 35000,
+        reason: '1295 là nhiễu giờ 12:95');
+  });
+
+  test('QR key-value thật vẫn được nhận', () {
+    final r = OfflineReceiptResult.fromText(
+        'MST=0100109106;SOHD=00045821;NGAY=2026-11-25;TONGTIEN=185000;TEN=HIGHLANDS');
+    expect(r.scanMethod, 'einvoice_qr');
+    expect(r.totalAmount, 185000);
+    expect(r.transactionDate, DateTime(2026, 11, 25));
+  });
 }

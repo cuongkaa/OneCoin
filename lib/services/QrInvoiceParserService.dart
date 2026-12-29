@@ -248,9 +248,9 @@ class QrInvoiceParserService {
     }
 
     // 4. Chuẩn QR Hóa đơn điện tử Tổng cục Thuế GDT (phân cách bằng '|' hoặc ';')
-    if (trimmed.contains('|') ||
-        RegExp(r'\b(mst|sohd|tongtien|amount|total)\s*[:=]', caseSensitive: false)
-            .hasMatch(trimmed)) {
+    final singleLine = !trimmed.contains(RegExp(r'[\r\n]'));
+    if ((singleLine && trimmed.contains('|')) ||
+        _looksLikeKeyValueInvoice(trimmed)) {
       final gdt = _parseGdtEInvoice(trimmed);
       if (gdt != null) return gdt;
     }
@@ -381,6 +381,25 @@ class QrInvoiceParserService {
     }
   }
 
+  static const _invoiceKeys = {
+    'mst', 'taxcode', 'sohd', 'mahd', 'invoiceno', 'ngay', 'date', //
+    'tongtien', 'thanhtien', 'sotien', 'total', 'amount',
+    'ten', 'tendonvi', 'merchant', 'seller', 'noidung', 'note',
+  };
+
+  /// Chỉ nhận là QR key-value khi MỌI phần đều có dạng khoá=giá trị. Biên lai chụp
+  /// có dòng "Total: 120,000" không phải QR; nhận nhầm sẽ mất ngày và tên cửa hàng.
+  static bool _looksLikeKeyValueInvoice(String text) {
+    var known = 0;
+    for (final token in text.split(RegExp(r'[;\r\n]+'))) {
+      if (token.trim().isEmpty) continue;
+      final m = RegExp(r'^\s*([a-zA-Z0-9_]+)\s*[:=]').firstMatch(token);
+      if (m == null) return false;
+      if (_invoiceKeys.contains(m.group(1)!.toLowerCase())) known++;
+    }
+    return known >= 2;
+  }
+
   static QrInvoiceResult? _parsePaymentUrl(String payload) {
     final uri = Uri.tryParse(payload);
     if (uri == null) return null;
@@ -482,7 +501,7 @@ class QrInvoiceParserService {
             merchantName: merchant,
             invoiceCode: invoiceNo,
             taxCode: taxCode,
-            transactionDate: txDate ?? DateTime.now(),
+            transactionDate: txDate,
             confidence: 0.95,
             rawPayload: payload,
           );
