@@ -70,6 +70,10 @@
 			<string>fbapi</string>
 			<string>fb-messenger-share-api</string>
 		</array>
+		<key>NSMicrophoneUsageDescription</key>
+		<string>Ứng dụng cần micro để bạn nhập giao dịch bằng giọng nói.</string>
+		<key>NSSpeechRecognitionUsageDescription</key>
+		<string>Ứng dụng chuyển giọng nói thành chữ để ghi giao dịch.</string>
 		<key>NSCameraUsageDescription</key>
 		<string>Ứng dụng cần quyền truy cập máy ảnh để tự động quét mã QR và hóa đơn chi tiêu.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
