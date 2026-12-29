@@ -22,6 +22,20 @@ if (flutterVersionName == null) {
     flutterVersionName = '1.0'
 }
 
+// Khoá ký bản phát hành: lấy từ biến môi trường (CI) hoặc android/key.properties
+// (máy cá nhân, không commit). Mất khoá này là không phát hành cập nhật được nữa.
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withReader('UTF-8') { reader ->
+        keystoreProperties.load(reader)
+    }
+}
+def signingValue = { String env, String key ->
+    System.getenv(env) ?: keystoreProperties.getProperty(key)
+}
+def releaseStoreFile = signingValue('ANDROID_KEYSTORE_PATH', 'storeFile')
+
 android {
     namespace "com.example.onemorecoin"
     compileSdkVersion flutter.compileSdkVersion
@@ -53,11 +67,24 @@ android {
         multiDexEnabled true
     }
 
+    signingConfigs {
+        if (releaseStoreFile) {
+            release {
+                storeFile file(releaseStoreFile)
+                storePassword signingValue('ANDROID_KEYSTORE_PASSWORD', 'storePassword')
+                keyAlias signingValue('ANDROID_KEY_ALIAS', 'keyAlias')
+                keyPassword signingValue('ANDROID_KEY_PASSWORD', 'keyPassword')
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig signingConfigs.debug
+            // Chưa có khoá riêng thì ký debug để chạy thử; bản này KHÔNG được phát hành.
+            if (!releaseStoreFile) {
+                logger.warn('CẢNH BÁO: chưa cấu hình khoá phát hành, APK release đang ký bằng khoá debug.')
+            }
+            signingConfig releaseStoreFile ? signingConfigs.release : signingConfigs.debug
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
