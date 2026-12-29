@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:onemorecoin/utils/money_input.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/commons/Constants.dart';
 import 'package:provider/provider.dart';
 
 import '../../../model/WalletModel.dart';
-import '../../../utils/Utils.dart';
 import '../../../widgets/ShowSwitch.dart';
 import 'package:onemorecoin/widgets/CustomIcon.dart';
 import 'package:onemorecoin/utils/app_localizations.dart';
@@ -73,7 +74,7 @@ class _AddWalletPageState extends State<AddWalletPage> {
       _currency = widget.editWallet!.currency ?? "VND";
       _isAddToReport = widget.editWallet!.isReport;
       // Convert balance to string without formatting for the input, or just raw formatting
-      inputBalance.text = Utils.currencyFormat(widget.editWallet!.balance ?? 0, withoutUnit: true, rawFormat: true);
+      inputBalance.text = amountToInput(widget.editWallet!.balance ?? 0, currency: _currency);
       _balance = widget.editWallet!.balance ?? 0;
       
       if (_currency == "USD") {
@@ -86,8 +87,7 @@ class _AddWalletPageState extends State<AddWalletPage> {
     }
 
     inputBalance.addListener(() {
-          double parsedBalance = inputBalance.text.isEmpty ? 0 : Utils.unCurrencyFormat(inputBalance.text);
-          _balance = _currency == 'USD' ? parsedBalance * 26294.0 : parsedBalance;
+          _balance = amountFromInput(inputBalance.text, currency: _currency);
         }
     );
   }
@@ -171,8 +171,7 @@ class _AddWalletPageState extends State<AddWalletPage> {
                         setState(() {
                           _currency = result['currency'];
                           _iconCurrency = result['icon'];
-                          double parsedBalance = inputBalance.text.isEmpty ? 0 : Utils.unCurrencyFormat(inputBalance.text);
-                          _balance = _currency == 'USD' ? parsedBalance * 26294.0 : parsedBalance;
+                          _balance = amountFromInput(inputBalance.text, currency: _currency);
                         });
                       }
                     },
@@ -206,19 +205,13 @@ class _AddWalletPageState extends State<AddWalletPage> {
                           keyboardType: TextInputType.number,
                           controller: inputBalance,
                           maxLength: Constants.MAX_LENGTH_AMOUNT_INPUT,
-                          inputFormatters: [TextInputFormatter.withFunction((oldValue, newValue)  {
-                                String value = newValue.text.isEmpty ? "0" : Utils.currencyFormat(Utils.unCurrencyFormat(newValue.text), withoutUnit: true, rawFormat: true);
-                            return newValue.copyWith(
-                                text: value,
-                                selection: TextSelection.collapsed(offset: value.length)
-                            );
-                          })],
+                          inputFormatters: [MoneyInputFormatter(decimals: () => _currency == 'USD', emptyText: '0')],
                           validator: (value) {
                             if (value == null || value.trim().isEmpty) {
                               return S.of(context).get('please_enter_balance') ?? 'Vui lòng nhập số dư';
                             }
-                            double? amount = double.tryParse(value.replaceAll(RegExp(r'[^0-9]'), ''));
-                            if (amount == null || amount < 0) {
+                            double? amount = parseMoney(value);
+                            if (widget.editWallet == null && (amount == null || amount < 0)) {
                               return S.of(context).get('invalid_balance') ?? 'Số dư không hợp lệ';
                             }
                             return null;

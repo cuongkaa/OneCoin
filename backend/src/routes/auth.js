@@ -1,8 +1,10 @@
+const crypto = require('node:crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 const { pool } = require('../config/database');
+const { sendError } = require('../lib/http');
 const authMiddleware = require('../middleware/auth');
 const adminAuth = require('../middleware/adminAuth');
 
@@ -19,41 +21,18 @@ function generateAccessToken(userId, username) {
   );
 }
 
+/** Chỉ lưu bản băm: lộ CSDL cũng không dùng được token để đăng nhập. */
+const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+
 async function generateRefreshToken(userId, deviceId, userAgent) {
   const token = uuidv4();
   const expiresAt = new Date();
   expiresAt.setDate(expiresAt.getDate() + REFRESH_TOKEN_EXPIRY_DAYS);
-
-  try {
-    await pool.query(
-      `INSERT INTO refresh_tokens ("userId", token, "deviceId", "userAgent", "expiresAt")
-       VALUES ($1, $2, $3, $4, $5)`,
-      [userId, token, deviceId || 'unknown', (userAgent || 'unknown').slice(0, 500), expiresAt]
-    );
-  } catch (err) {
-    // Tự động tạo bảng refresh_tokens nếu môi trường DB chưa kịp chạy migration
-    if (err && err.code === '42P01') {
-      await pool.query(`
-        CREATE TABLE IF NOT EXISTS refresh_tokens (
-          id SERIAL PRIMARY KEY,
-          "userId" VARCHAR(255) NOT NULL,
-          token VARCHAR(255) UNIQUE NOT NULL,
-          "deviceId" VARCHAR(255),
-          "userAgent" VARCHAR(500),
-          "expiresAt" TIMESTAMP NOT NULL,
-          "createdAt" TIMESTAMP DEFAULT NOW()
-        );
-      `);
-      await pool.query(
-        `INSERT INTO refresh_tokens ("userId", token, "deviceId", "userAgent", "expiresAt")
-         VALUES ($1, $2, $3, $4, $5)`,
-        [userId, token, deviceId || 'unknown', (userAgent || 'unknown').slice(0, 500), expiresAt]
-      );
-    } else {
-      throw err;
-    }
-  }
-
+  await pool.query(
+    `INSERT INTO refresh_tokens ("userId", token, "deviceId", "userAgent", "expiresAt")
+     VALUES ($1, $2, $3, $4, $5)`,
+    [userId, hashToken(token), String(deviceId || 'unknown').slice(0, 255), (userAgent || 'unknown').slice(0, 500), expiresAt]
+  );
   return token;
 }
 
@@ -141,8 +120,7 @@ router.post('/register', async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('Register error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Register');
   }
 });
 
@@ -193,8 +171,7 @@ router.post('/login', async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('Login error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Login');
   }
 });
 
@@ -208,7 +185,7 @@ router.post('/refresh', async (req, res) => {
       return res.status(400).json({ error: 'Thiếu refresh token' });
     }
 
-    const result = await pool.query('SELECT * FROM refresh_tokens WHERE token = $1', [refreshToken]);
+    const result = await pool.query('SELECT * FROM refresh_tokens WHERE token = $1', [hashToken(refreshToken)]);
 
     if (result.rows.length === 0) {
       return res.status(401).json({ error: 'Refresh token không hợp lệ' });
@@ -238,7 +215,11 @@ router.post('/refresh', async (req, res) => {
     }
 
     // Rotation: xóa token cũ, cấp token mới
-    await pool.query('DELETE FROM refresh_tokens WHERE id = $1', [tokenRecord.id]);
+    const removed = await pool.query('DELETE FROM refresh_tokens WHERE id = $1', [tokenRecord.id]);
+    if (removed.rowCount === 0) {
+      // Một yêu cầu song song vừa dùng token này
+      return res.status(401).json({ error: 'Refresh token không hợp lệ' });
+    }
 
     const newAccessToken = generateAccessToken(user.id, user.username);
     const newRefreshToken = await generateRefreshToken(user.id, deviceId, userAgent);
@@ -255,8 +236,7 @@ router.post('/refresh', async (req, res) => {
       },
     });
   } catch (err) {
-    console.error('Refresh token error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Refresh token');
   }
 });
 
@@ -268,7 +248,7 @@ router.post('/logout', authMiddleware, async (req, res) => {
     if (refreshToken) {
       await pool.query(
         'DELETE FROM refresh_tokens WHERE token = $1 AND "userId" = $2',
-        [refreshToken, req.userId]
+        [hashToken(String(refreshToken)), req.userId]
       );
     } else {
       await pool.query('DELETE FROM refresh_tokens WHERE "userId" = $1', [req.userId]);
@@ -276,8 +256,7 @@ router.post('/logout', authMiddleware, async (req, res) => {
 
     res.json({ message: 'Đăng xuất thành công' });
   } catch (err) {
-    console.error('Logout error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Logout');
   }
 });
 
@@ -311,8 +290,7 @@ router.put('/change-password', authMiddleware, async (req, res) => {
 
     res.json({ message: 'Đổi mật khẩu thành công' });
   } catch (err) {
-    console.error('Change password error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Change password');
   }
 });
 
@@ -330,8 +308,7 @@ router.get('/profile', authMiddleware, async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (err) {
-    console.error('Profile error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Profile');
   }
 });
 
@@ -363,8 +340,7 @@ router.put('/profile', authMiddleware, async (req, res) => {
 
     res.json({ message: 'Cập nhật thành công' });
   } catch (err) {
-    console.error('Update profile error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Update profile');
   }
 });
 
@@ -393,8 +369,7 @@ router.post('/request-delete-data', authMiddleware, async (req, res) => {
       request: result.rows[0],
     });
   } catch (err) {
-    console.error('Request delete data error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Request delete data');
   }
 });
 
@@ -415,8 +390,7 @@ router.get('/delete-request-status', authMiddleware, async (req, res) => {
       request: result.rows[0],
     });
   } catch (err) {
-    console.error('Get delete request status error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Get delete request status');
   }
 });
 
@@ -434,8 +408,7 @@ router.delete('/withdraw-delete-request', authMiddleware, async (req, res) => {
 
     res.json({ message: 'Đã thu hồi yêu cầu xoá dữ liệu' });
   } catch (err) {
-    console.error('Withdraw delete request error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Withdraw delete request');
   }
 });
 

@@ -1,6 +1,7 @@
-import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
+import '../utils/id_generator.dart';
 import '../services/sync_queue.dart';
 
 class WalletModel {
@@ -48,13 +49,23 @@ class WalletModel {
   }
 }
 
-class WalletModelProxy extends ChangeNotifier {
+class WalletModelProxy extends ChangeNotifier with SessionBound {
   List<WalletModel> _wallets = [];
   bool _isLoading = true;
 
   WalletModelProxy() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _wallets = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
 
@@ -108,37 +119,36 @@ class WalletModelProxy extends ChangeNotifier {
   }
 
   Future<void> add(WalletModel wallet) async {
-    final payload = wallet.toMap();
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('wallets', payload);
+    await SyncQueue.instance
+        .commit([LocalWrite.create('wallets', wallet.toMap())]);
     _wallets.add(wallet);
     _wallets.sort((a, b) => a.index.compareTo(b.index));
     notifyListeners();
-
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'wallets',
-      actionType: 'create',
-      recordId: wallet.id.toString(),
-      payload: payload,
-    ));
   }
 
   Future<void> update(WalletModel wallet) async {
-    final payload = wallet.toMap();
-    final db = await DatabaseHelper.instance.database;
-    await db.update('wallets', payload, where: 'id = ?', whereArgs: [wallet.id]);
+    await SyncQueue.instance
+        .commit([LocalWrite.update('wallets', wallet.toMap())]);
     final idx = _wallets.indexWhere((w) => w.id == wallet.id);
     if (idx != -1) {
       _wallets[idx] = wallet;
     }
     notifyListeners();
+  }
 
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'wallets',
-      actionType: 'update',
-      recordId: wallet.id.toString(),
-      payload: payload,
-    ));
+  /// Đọc lại số dư vừa được ghi trực tiếp vào SQLite.
+  Future<void> reloadBalances(Iterable<int> ids) async {
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query('wallets',
+        columns: ['id', 'balance'],
+        where: 'id IN (${List.filled(ids.length, '?').join(',')})',
+        whereArgs: ids.toList());
+    for (final row in rows) {
+      for (final wallet in _wallets.where((w) => w.id == row['id'])) {
+        wallet.balance = (row['balance'] as num?)?.toDouble() ?? 0;
+      }
+    }
+    notifyListeners();
   }
 
   Future<void> updateBalance(WalletModel wallet, double balance) async {
@@ -147,51 +157,14 @@ class WalletModelProxy extends ChangeNotifier {
   }
 
   Future<void> delete(WalletModel wallet) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    final batch = db.batch();
-    batch.update('wallets', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [wallet.id]);
-    batch.update('transactions_table', {'isDeleted': 1, 'updatedAt': now}, where: 'walletId = ?', whereArgs: [wallet.id]);
-    batch.update('budgets', {'isDeleted': 1, 'updatedAt': now}, where: 'walletId = ?', whereArgs: [wallet.id]);
-    await batch.commit(noResult: true);
-
+    await SyncQueue.instance.commit([
+      LocalWrite.delete('wallets', wallet.id,
+          cascade: {'transactions_table': 'walletId', 'budgets': 'walletId'}),
+    ]);
     _wallets.removeWhere((w) => w.id == wallet.id);
     notifyListeners();
-
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'wallets',
-      actionType: 'delete',
-      recordId: wallet.id.toString(),
-      payload: {'id': wallet.id, 'isDeleted': 1},
-    ));
   }
 
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('wallets');
-    
-    // Cascade delete all transactions and budgets
-    await db.delete('transactions_table');
-    await db.delete('budgets');
-    
-    final defaultWallet = WalletModel(
-      1,
-      index: 0,
-      name: "Ví chính",
-      icon: "assets/images/icon_wallet_primary.png",
-      balance: 0,
-      currency: "VND",
-      isDefault: true,
-      isReport: true,
-    );
-    await add(defaultWallet);
-  }
 
-  int getId() {
-    if (_wallets.isEmpty) {
-      return 1;
-    } else {
-      return _wallets.map((w) => w.id).reduce((a, b) => a > b ? a : b) + 1;
-    }
-  }
+  int getId() => newClientId(_wallets.map((e) => e.id));
 }

@@ -33,6 +33,7 @@ class _RootScreenState extends State<RootScreen> {
     await storageStage.ensureInitialized();
     final loggedIn = storageStage.isLogin;
     final hasPin = loggedIn ? await storageStage.hasPin() : false;
+    storageStage.awaitingPin = hasPin;
     return {'isLogin': loggedIn, 'hasPin': hasPin};
   }
 
@@ -69,6 +70,7 @@ class _RootScreenState extends State<RootScreen> {
             onVerify: (pin) => storage.verifyPin(uname, pin),
             getLockSeconds: () => storage.getPinLockRemainingSeconds(uname),
             onVerified: () {
+              storage.awaitingPin = false;
               setState(() {
                 _pinUnlocked = true;
               });

@@ -212,7 +212,9 @@ class _FinancialForecastCardState extends State<FinancialForecastCard> {
         if (t.categorySource != CategorySource.mlSuggestedIgnored) {
           learnedSamples++;
         }
-        if (t.date != null && t.date!.startsWith(monthPrefix)) {
+        if (!t.excludeFromReport &&
+            t.date != null &&
+            t.date!.startsWith(monthPrefix)) {
           final amt = t.amount ?? 0;
           monthSpent += amt;
           final gName = t.group?.name ?? 'Khác';

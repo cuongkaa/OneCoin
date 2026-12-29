@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:onemorecoin/utils/currency_provider.dart';
+import 'package:onemorecoin/services/ledger.dart';
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/model/LoanModel.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
 import 'package:onemorecoin/utils/Utils.dart';
@@ -53,7 +56,7 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
       _isEdit = true;
       final loan = widget.editLoan!;
       _personController.text = loan.personName ?? '';
-      _amountController.text = Utils.currencyFormat(loan.amount ?? 0, withoutUnit: true);
+      _amountController.text = amountToInput(loan.amount ?? 0);
       _noteController.text = loan.note ?? '';
       _phoneController.text = loan.phoneNumber ?? '';
       _type = loan.type ?? 'borrow';
@@ -109,12 +112,14 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
     }
   }
 
+  bool _saving = false;
+
   void _save() async {
     if (!_formKey.currentState!.validate()) return;
 
     final s = S.of(context);
-    final amountText = _amountController.text.replaceAll(RegExp(r'[^0-9.]'), '');
-    final amount = double.tryParse(amountText) ?? 0;
+    final amount = amountFromInput(_amountController.text,
+        original: widget.editLoan?.amount);
 
     if (amount <= 0) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -123,17 +128,33 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
       return;
     }
 
+    if (_isEdit && amount < (widget.editLoan!.paidAmount ?? 0)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Số tiền không được nhỏ hơn phần đã trả')),
+      );
+      return;
+    }
+    if (_saving) return;
+    _saving = true;
+    try {
+      await _saveLoan(s, amount);
+    } finally {
+      _saving = false;
+    }
+  }
+
+  Future<void> _saveLoan(S s, double amount) async {
     // Capture references before async gap
     final provider = context.read<LoanProvider>();
     final walletProxy = context.read<WalletModelProxy>();
-    final transactionProxy = context.read<TransactionModelProxy>();
+    final ledger = Ledger(context.read<TransactionModelProxy>(), walletProxy);
     final notificationProxy = context.read<AppNotificationProvider>();
     final groupProxy = context.read<GroupModelProxy>();
     final navigator = Navigator.of(context);
 
     LoanModel currentLoan;
     if (_isEdit) {
-      currentLoan = widget.editLoan!;
+      currentLoan = LoanModel.fromMap(widget.editLoan!.toMap());
       currentLoan.personName = _personController.text.trim();
       currentLoan.amount = amount;
       currentLoan.type = _type;
@@ -144,7 +165,7 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
       currentLoan.phoneNumber = _phoneController.text.trim();
       currentLoan.remindBeforeDays = _remindBeforeDays;
       currentLoan.remindTime = '${_remindTime.hour.toString().padLeft(2, '0')}:${_remindTime.minute.toString().padLeft(2, '0')}';
-      await provider.update(currentLoan);
+      await provider.edit(currentLoan, ledger);
     } else {
       currentLoan = LoanModel(
         const Uuid().v4(),
@@ -160,8 +181,6 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
         remindBeforeDays: _remindBeforeDays,
         remindTime: '${_remindTime.hour.toString().padLeft(2, '0')}:${_remindTime.minute.toString().padLeft(2, '0')}',
       );
-      await provider.add(currentLoan);
-
       final groups = groupProxy.getAll();
       final targetType = _type == 'borrow' ? 'income' : 'expense';
       final targetName = _type == 'borrow' ? (s.get('loan_borrow') ?? 'Đi vay') : (s.get('loan_lend') ?? 'Cho vay');
@@ -183,7 +202,7 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
       }
 
       final transaction = TransactionModel(
-        const Uuid().v4(),
+        LoanProvider.loanTransactionId(currentLoan.id),
         walletId: _selectedWallet?.id ?? 0,
         groupId: defaultGroupId,
         title: _type == 'borrow' ? (s.get('loan_borrow') ?? 'Đi vay') : (s.get('loan_lend') ?? 'Cho vay'),
@@ -194,7 +213,7 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
         note: _noteController.text.trim().isNotEmpty ? _noteController.text.trim() : '${_type == 'borrow' ? 'Vay từ' : 'Cho'} ${_personController.text.trim()}',
         addToReport: true,
       );
-      await transactionProxy.add(transaction);
+      await provider.open(currentLoan, transaction, ledger);
 
       String notifTitle = _type == 'borrow' ? 'Đã tạo khoản vay' : 'Đã tạo khoản cho vay';
       String notifBody = _type == 'borrow'
@@ -225,20 +244,6 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
         title: translatedNotifTitle,
         body: translatedNotifBody,
       );
-
-      // Update wallet balance
-      if (_selectedWallet != null) {
-        final wallet = walletProxy.getById(_selectedWallet!.id);
-        double newBalance;
-        if (_type == 'lend') {
-          // Cho vay: tiền đi ra → trừ ví
-          newBalance = (wallet.balance ?? 0) - amount;
-        } else {
-          // Đi vay: tiền vào → cộng ví
-          newBalance = (wallet.balance ?? 0) + amount;
-        }
-        await walletProxy.updateBalance(wallet, newBalance);
-      }
     }
 
     // Schedule notification
@@ -326,7 +331,10 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
                     children: [
                       Expanded(
                         child: GestureDetector(
-                          onTap: () => setState(() => _type = 'borrow'),
+                          // Đổi loại sẽ đảo chiều mọi giao dịch đã ghi: phải tạo khoản mới
+                          onTap: _isEdit
+                              ? null
+                              : () => setState(() => _type = 'borrow'),
                           child: Container(
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             decoration: BoxDecoration(
@@ -356,7 +364,10 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
                       ),
                       Expanded(
                         child: GestureDetector(
-                          onTap: () => setState(() => _type = 'lend'),
+                          // Đổi loại sẽ đảo chiều mọi giao dịch đã ghi: phải tạo khoản mới
+                          onTap: _isEdit
+                              ? null
+                              : () => setState(() => _type = 'lend'),
                           child: Container(
                             padding: const EdgeInsets.symmetric(vertical: 12),
                             decoration: BoxDecoration(
@@ -432,32 +443,11 @@ class _AddLoanScreenState extends State<AddLoanScreen> {
                 TextFormField(
                   controller: _amountController,
                   keyboardType: TextInputType.number,
-                  inputFormatters: [
-                    TextInputFormatter.withFunction((oldValue, newValue) {
-                      if (newValue.text.isEmpty) return newValue;
-                      String cleanText = newValue.text.replaceAll(RegExp(r'[^0-9.]'), '');
-                      if (cleanText.indexOf('.') != cleanText.lastIndexOf('.')) {
-                        return oldValue;
-                      }
-                      double? val = double.tryParse(cleanText);
-                      if (val != null && !cleanText.endsWith('.')) {
-                        String formatted = NumberFormat.currency(
-                          customPattern: '###,###',
-                          symbol: "",
-                          decimalDigits: 0,
-                        ).format(val);
-                        return newValue.copyWith(
-                          text: formatted.trim(),
-                          selection: TextSelection.collapsed(offset: formatted.trim().length),
-                        );
-                      }
-                      return newValue.copyWith(text: cleanText);
-                    }),
-                  ],
+                  inputFormatters: [amountFormatter()],
                   decoration: InputDecoration(
                     labelText: s.get('amount') ?? 'Số tiền',
                     prefixIcon: const Icon(Icons.attach_money),
-                    suffixText: 'VND',
+                    suffixText: CurrencyProvider.currentCurrency,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                     ),

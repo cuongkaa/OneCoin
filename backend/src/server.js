@@ -5,7 +5,6 @@ const rateLimit = require('express-rate-limit');
 const winston = require('winston');
 const morgan = require('morgan');
 const requestIdMiddleware = require('./middleware/requestId');
-const idempotencyMiddleware = require('./middleware/idempotency');
 const { pool } = require('./config/database');
 const { initDatabase } = require('./scripts/initDb');
 
@@ -71,16 +70,17 @@ app.use((req, res, next) => {
   next();
 });
 
+// Trình duyệt ở nguồn lạ không được gọi API trên production trừ khi khai báo
+// CORS_ORIGINS (phân cách bằng dấu phẩy). App Android/iOS không chịu ảnh hưởng.
 const allowedOrigins = process.env.CORS_ORIGINS
-  ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim())
-  : true;
+  ? process.env.CORS_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+  : !isProduction;
 
 app.use(
   cors({
     origin: allowedOrigins,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
-    credentials: true,
   })
 );
 
@@ -126,9 +126,6 @@ app.use(morgan(morganFormat, {
   },
 }));
 
-// Idempotency middleware (cho tất cả POST/PUT/DELETE routes)
-app.use(idempotencyMiddleware);
-
 // ========================
 // ROUTES
 // ========================
@@ -170,6 +167,9 @@ app.use((req, res) => {
 
 // Error handler
 app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed' || err.type === 'encoding.unsupported' || err.type === 'charset.unsupported') {
+    return res.status(400).json({ error: 'Dữ liệu gửi lên không phải JSON hợp lệ' });
+  }
   logger.error({
     message: err.message,
     stack: err.stack,
@@ -179,22 +179,24 @@ app.use((err, req, res, next) => {
     url: req.originalUrl,
   });
   if (err.type === 'entity.too.large') {
-    return res.status(413).json({ error: 'Dữ liệu gửi lên vượt quá giới hạn cho phép (2MB)' });
+    return res.status(413).json({ error: 'Dữ liệu gửi lên vượt quá giới hạn cho phép (6MB)' });
   }
   res.status(500).json({ error: 'Lỗi hệ thống', requestId: req.id });
 });
 
 // Start server
 if (require.main === module) {
+  const missing = ['JWT_SECRET', 'DATABASE_URL'].filter((name) => !process.env[name]);
+  if (missing.length > 0) {
+    console.error(`❌ Thiếu biến môi trường: ${missing.join(', ')}`);
+    process.exit(1);
+  }
+  if (isProduction && !process.env.CORS_ORIGINS) {
+    console.warn('⚠️ Chưa đặt CORS_ORIGINS: bản web sẽ không gọi được API (app di động vẫn chạy).');
+  }
+
   app.listen(PORT, () => {
     console.log(`🚀 OnMoreCoin API Server running on port ${PORT}`);
-    if (!process.env.JWT_SECRET) {
-      console.error('❌ CRITICAL: JWT_SECRET environment variable is missing!');
-    }
-    if (!process.env.DATABASE_URL) {
-      console.error('❌ WARNING: DATABASE_URL environment variable is missing!');
-    }
-
     initDatabase()
       .then(() => {
         console.log('✅ Database tables initialized successfully');

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:onemorecoin/services/ledger.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
 import 'package:onemorecoin/model/TransactionModel.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
@@ -60,6 +62,7 @@ class _ReceiptScanScreenState extends State<ReceiptScanScreen>
   bool _isHandlingLiveScan = false;
 
   final TextEditingController _rawInputController = TextEditingController();
+  bool _saving = false;
   final TextEditingController _amountOverrideController = TextEditingController();
   final TextEditingController _noteOverrideController = TextEditingController();
 
@@ -417,9 +420,7 @@ Tiền thừa trả lại:         158.000''',
   }
 
   double get _effectiveAmount {
-    final cleaned =
-        _amountOverrideController.text.replaceAll(RegExp(r'[^0-9.]'), '');
-    return double.tryParse(cleaned) ?? (_result?.totalAmount ?? 0.0);
+    return parseMoney(_amountOverrideController.text) ?? (_result?.totalAmount ?? 0.0);
   }
 
   String get _effectiveNote {
@@ -493,7 +494,9 @@ Tiền thừa trả lại:         158.000''',
     final payload = _buildScanPayload();
     final txDate = (payload['transactionDate'] as DateTime?) ?? DateTime.now();
 
-    await txProxy.add(
+    if (_saving) return;
+    _saving = true;
+    await Ledger(txProxy, walletProxy).record(add: [
       TransactionModel(
         const Uuid().v4(),
         walletId: targetWallet.id,
@@ -507,10 +510,7 @@ Tiền thừa trả lại:         158.000''',
         addToReport: true,
         categorySource: payload['categorySource'] as String?,
       ),
-    );
-
-    final newBalance = (targetWallet.balance ?? 0) - amount;
-    await walletProxy.updateBalance(targetWallet, newBalance);
+    ]).whenComplete(() => _saving = false);
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(

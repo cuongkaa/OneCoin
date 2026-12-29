@@ -8,6 +8,7 @@ import 'package:onemorecoin/utils/ai_persona_provider.dart';
 import 'package:onemorecoin/utils/app_localizations.dart';
 import 'package:onemorecoin/utils/theme_provider.dart';
 import 'package:onemorecoin/widgets/AiMascotWidget.dart';
+import 'package:onemorecoin/widgets/session_dialogs.dart';
 import 'package:provider/provider.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -66,11 +67,13 @@ class _LoginScreenState extends State<LoginScreen> {
     final error = await storageStage.loginUser(
       username: _usernameController.text.trim(),
       password: _passwordController.text,
+      onLocalData: (summary) => askLocalDataChoice(context, summary),
     );
 
     if (!mounted) return;
     setState(() => _isSubmitting = false);
 
+    if (error == StorageStageProxy.loginCancelled) return;
     if (error == null) {
       _navigateAfterAuth(storageStage);
     } else if (error == 'CLOUD_DB_DOWN') {
@@ -88,18 +91,24 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!_formKey.currentState!.validate() || _isSubmitting) return;
     setState(() => _isSubmitting = true);
     final storageStage = context.read<StorageStageProxy>();
-    await storageStage.provisionLocalAccountAndLogin(
+    final error = await storageStage.provisionLocalAccountAndLogin(
       username: _usernameController.text.trim(),
       password: _passwordController.text,
     );
     if (!mounted) return;
-    setState(() => _isSubmitting = false);
+    setState(() {
+      _isSubmitting = false;
+      _errorMessage = error;
+    });
+    if (error != null) return;
     _navigateAfterAuth(storageStage);
   }
 
-  void _skipLogin() {
+  Future<void> _skipLogin() async {
+    if (_isSubmitting) return;
     final storageStage = context.read<StorageStageProxy>();
-    storageStage.isLogin = true;
+    await storageStage.enterAsGuest();
+    if (!mounted) return;
     _navigateAfterAuth(storageStage);
   }
 

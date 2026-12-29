@@ -1,3 +1,5 @@
+import 'package:onemorecoin/utils/money_input.dart';
+import 'package:onemorecoin/services/ledger.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -137,10 +139,9 @@ class _AiSetupWizardScreenState extends State<AiSetupWizardScreen>
       final walletName = _walletNameController.text.trim().isEmpty
           ? 'Chi Tiêu Hàng Ngày'
           : _walletNameController.text.trim();
-      final initBalance = double.tryParse(
-            _walletBalanceController.text.replaceAll(RegExp(r'[^0-9.]'), ''),
-          ) ??
-          0.0;
+      final initBalance = amountFromInput(
+          _walletBalanceController.text,
+          currency: _selectedCurrency);
       final wallets = walletProxy.getAll();
       if (wallets.isNotEmpty &&
           (wallets.first.name == 'Ví chính' || wallets.length == 1)) {
@@ -237,7 +238,7 @@ class _AiSetupWizardScreenState extends State<AiSetupWizardScreen>
       final tx = TransactionModel(
         const Uuid().v4(),
         amount: extracted.amount,
-        unit: _selectedCurrency,
+        unit: 'VND',
         type: matchedGroup.type ?? 'expense',
         date: DateTime.now().toIso8601String(),
         note: extracted.note.isEmpty ? text : extracted.note,
@@ -245,14 +246,7 @@ class _AiSetupWizardScreenState extends State<AiSetupWizardScreen>
         walletId: targetWalletId,
         groupId: matchedGroup.id,
       );
-      await txProxy.add(tx);
-      if (wallets.isNotEmpty) {
-        final w = wallets.first;
-        final nextBal = (tx.type == 'expense')
-            ? (w.balance ?? 0) - (tx.amount ?? 0)
-            : (w.balance ?? 0) + (tx.amount ?? 0);
-        await walletProxy.updateBalance(w, nextBal);
-      }
+      await Ledger(txProxy, walletProxy).record(add: [tx]);
 
       final reply = personaProv.buildTransactionReply(
         items: [

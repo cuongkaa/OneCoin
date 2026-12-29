@@ -71,8 +71,9 @@ class _ReportForPeriodState extends State<ReportForPeriod> with TickerProviderSt
       List<Widget> list = [];
       double amountBefore = 0;
       for (int i = 0; i < listTab.length; i++) {
-        double amountInPeriod = Utils.sumAmountTransaction(listTab[i].transactions);
-        List<ChartData> data = _calculate(context, listTab[i].transactions);
+        final counted = listTab[i].transactions.where((t) => !t.excludeFromReport).toList();
+        double amountInPeriod = Utils.sumAmountTransaction(counted);
+        List<ChartData> data = _calculate(context, counted);
         if (data.isNotEmpty) {
           list.add(
               ListView(

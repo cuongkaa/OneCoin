@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/pages/Onboarding/AiSetupWizardScreen.dart';
 import 'package:onemorecoin/pages/Onboarding/WelcomeCarouselScreen.dart';
 import 'package:onemorecoin/pages/Profile/ProfileSecurity.dart';
@@ -9,6 +10,8 @@ import 'package:onemorecoin/utils/ai_persona_provider.dart';
 import 'package:onemorecoin/widgets/AiMascotWidget.dart';
 import 'package:onemorecoin/widgets/AppUpdateDialog.dart';
 import 'package:onemorecoin/widgets/PinDialog.dart';
+import 'package:onemorecoin/widgets/session_dialogs.dart';
+import 'package:onemorecoin/services/sync_queue.dart';
 import 'package:provider/provider.dart';
 
 import '../Objects/AlertDiaLogItem.dart';
@@ -228,8 +231,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               TextField(
                                 controller: balCtrl,
                                 keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                    labelText: 'Số dư ban đầu'),
+                                inputFormatters: [amountFormatter()],
+                                decoration: InputDecoration(
+                                    labelText: 'Số dư ban đầu',
+                                    suffixText:
+                                        CurrencyProvider.currentCurrency),
                               ),
                             ],
                           ),
@@ -242,10 +248,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               onPressed: () async {
                                 final n = nameCtrl.text.trim();
                                 if (n.isNotEmpty) {
-                                  final b = double.tryParse(balCtrl.text
-                                          .replaceAll(
-                                              RegExp(r'[^0-9.]'), '')) ??
-                                      0;
+                                  final b = amountFromInput(balCtrl.text);
                                   await walletProxy.add(
                                     WalletModel(
                                       walletProxy.getId(),
@@ -595,20 +598,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
           text: s.get('delete') ?? 'Xoá',
           textStyle: const TextStyle(
               color: AppPalette.expense, fontWeight: FontWeight.w700),
-          okOnPressed: () {
-            context.read<TransactionModelProxy>().deleteAll();
-            context.read<BudgetModelProxy>().deleteAll();
-            context.read<GroupModelProxy>().deleteAll();
-            context.read<WalletModelProxy>().deleteAll();
-            context.read<LoanProvider>().deleteAll();
-            context.read<ReminderProvider>().deleteAll();
-            context.read<AppNotificationProvider>().deleteAll();
-
-            ScaffoldMessenger.of(context).showSnackBar(
+          okOnPressed: () async {
+            final session = context.read<StorageStageProxy>();
+            final messenger = ScaffoldMessenger.of(context);
+            final doneText = s.get('delete_all_data') ?? 'Xoá toàn bộ dữ liệu';
+            String? password;
+            if (await session.hasCloudData()) {
+              if (!context.mounted) return;
+              password = await askPasswordToWipe(context);
+              if (password == null) return;
+            }
+            final error = await session.deleteAllData(password: password);
+            messenger.showSnackBar(
               SnackBar(
-                content:
-                    Text(s.get('delete_all_data') ?? 'Đã xoá toàn bộ dữ liệu'),
-                backgroundColor: AppPalette.income,
+                content: Text(error ?? '$doneText: hoàn tất'),
+                backgroundColor:
+                    error == null ? AppPalette.income : AppPalette.expense,
                 behavior: SnackBarBehavior.floating,
               ),
             );
@@ -623,9 +628,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _signOut(BuildContext context) {
-    context.read<StorageStageProxy>().logoutUser();
-    Navigator.of(context, rootNavigator: true).popAndPushNamed('/login');
+  Future<void> _signOut(BuildContext context) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    // Phải chờ xoá xong dữ liệu người này rồi mới cho người khác đăng nhập.
+    final session = context.read<StorageStageProxy>();
+    if (!await confirmAndLogout(context, session)) return;
+    navigator.pushNamedAndRemoveUntil('/login', (_) => false);
   }
 
   @override
@@ -920,6 +928,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   },
                 ),
                 _buildDivider(context),
+                if (user != null) ...[
+                  ValueListenableBuilder<SyncStatus>(
+                    valueListenable: SyncQueue.instance.status,
+                    builder: (context, status, _) => _buildSettingTile(
+                      icon: status.failed > 0
+                          ? Icons.sync_problem_rounded
+                          : Icons.cloud_sync_rounded,
+                      iconColor: status.failed > 0
+                          ? AppPalette.expense
+                          : AppPalette.primary,
+                      title: 'Đồng bộ đám mây',
+                      subtitle: status.failed > 0
+                          ? '${status.failed} thay đổi bị lỗi, chạm để xử lý'
+                          : status.pending > 0
+                              ? '${status.pending} thay đổi đang chờ gửi'
+                              : 'Đã đồng bộ, chạm để kiểm tra ngay',
+                      onTap: () => syncFromProfile(context),
+                    ),
+                  ),
+                  _buildDivider(context),
+                ],
                 _buildSettingTile(
                   icon: Icons.system_update_rounded,
                   iconColor: AppPalette.primaryDark,

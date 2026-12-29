@@ -44,7 +44,7 @@ class DatabaseHelper {
 
     return await openDatabase(
       path,
-      version: 12,
+      version: 13,
       onCreate: _createDB,
       onUpgrade: _upgradeDB,
       onOpen: (db) async {
@@ -202,6 +202,11 @@ CREATE TABLE IF NOT EXISTS pending_actions (
     if (oldVersion < 12) {
       await _createIndexes(db);
     }
+    if (oldVersion < 13) {
+      try {
+        await db.execute('ALTER TABLE transactions_table ADD COLUMN excludeFromReport INTEGER DEFAULT 0');
+      } catch (_) {}
+    }
   }
 
   Future _createDB(Database db, int version) async {
@@ -262,6 +267,7 @@ CREATE TABLE transactions_table (
   walletId $integerType,
   groupId $integerType,
   categorySource $textType,
+  excludeFromReport $integerType DEFAULT 0,
   isDeleted $integerType DEFAULT 0,
   updatedAt $textType,
   FOREIGN KEY (walletId) REFERENCES wallets (id),

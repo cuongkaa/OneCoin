@@ -1,3 +1,5 @@
+import 'package:onemorecoin/utils/currency_provider.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../model/GroupModel.dart';
@@ -79,8 +81,7 @@ class TransactionExtracted {
   static double _parseDouble(dynamic value) {
     if (value is num) return value.toDouble();
     if (value is String) {
-      final cleaned = value.replaceAll(RegExp(r'[^0-9.]'), '');
-      return double.tryParse(cleaned) ?? 0.0;
+      return parseMoney(value) ?? 0.0;
     }
     return 0.0;
   }
@@ -113,7 +114,7 @@ class ChatParseBatchResult {
 }
 
 class GeminiService {
-  static const double usdToVndRate = 26294.0;
+  static const double usdToVndRate = CurrencyProvider.usdToVnd;
 
   /// Phân tích ĐA GIAO DỊCH trong cùng 1 câu chat (vd: "bữa tối 100k, mua sắm 400k")
   /// kết hợp giọng điệu 3 Tính cách Mochi AI và mô hình ML 3 tầng khi Offline.
@@ -590,32 +591,8 @@ Câu nói người dùng: "$userInput"
   }
 
   static double _extractAmount(String input) {
-    final patterns = [
-      RegExp(
-        r'(\d+[\.,]?\d*)\s*(?:triệu|trieu|tr|củ)(?![a-zà-ỹ])',
-        caseSensitive: false,
-      ),
-      RegExp(
-        r'(\d+[\.,]?\d*)\s*(?:k|nghìn|nghin|ngàn|ngan|cành)(?![a-zà-ỹ])',
-        caseSensitive: false,
-      ),
-      RegExp(
-        r'(\d+[\.,]?\d*)\s*(?:đồng|dong|đ|vnd|vnđ)(?![a-zà-ỹ])',
-        caseSensitive: false,
-      ),
-      RegExp(r'(\d{4,})', caseSensitive: false),
-    ];
-
-    const multipliers = [1000000.0, 1000.0, 1.0, 1.0];
-
-    for (int i = 0; i < patterns.length; i++) {
-      final match = patterns[i].firstMatch(input);
-      if (match != null) {
-        final numStr = match.group(1)!.replaceAll(',', '.');
-        final value = double.tryParse(numStr) ?? 0;
-        return value * multipliers[i];
-      }
-    }
+    final found = findVndAmount(input);
+    if (found != null) return found.value;
 
     final anyNumber = RegExp(r'(\d+)').firstMatch(input);
     if (anyNumber != null) {
@@ -696,7 +673,7 @@ Câu nói người dùng: "$userInput"
   }
 
   static String _extractNote(String input) {
-    String note = input
+    String note = (findVndAmount(input)?.removeFrom(input) ?? input)
         .replaceAll(
             RegExp(
                 r'\d+[\.,]?\d*\s*(?:triệu|tr|củ|k|nghìn|ngàn|cành|đồng|dong|đ|vnd|vnđ)',
@@ -764,34 +741,17 @@ Câu nói người dùng: "$userInput"
         double balance = 0;
         String walletName = remaining;
 
-        final balancePatterns = [
-          RegExp(r'(?:số dư|so du|balance)?\s*(\d+[\.,]?\d*)\s*(?:triệu|tr)',
-              caseSensitive: false),
-          RegExp(
-              r'(?:số dư|so du|balance)?\s*(\d+[\.,]?\d*)\s*(?:k|nghìn|ngàn|ngan|nghin)',
-              caseSensitive: false),
-          RegExp(
-              r'(?:số dư|so du|balance)?\s*(\d+[\.,]?\d*)\s*(?:đồng|dong|đ|vnd|vnđ)',
-              caseSensitive: false),
-          RegExp(r'(?:số dư|so du|balance)?\s*(\d{4,})', caseSensitive: false),
-        ];
-        const balanceMultipliers = [1000000.0, 1000.0, 1.0, 1.0];
-
-        for (int i = 0; i < balancePatterns.length; i++) {
-          final balanceMatch = balancePatterns[i].firstMatch(remaining);
-          if (balanceMatch != null) {
-            final numStr = balanceMatch.group(1)!.replaceAll(',', '.');
-            balance = (double.tryParse(numStr) ?? 0) * balanceMultipliers[i];
-            walletName =
-                remaining.replaceAll(balanceMatch.group(0)!, '').trim();
-            walletName = walletName
-                .replaceAll(
-                    RegExp(r'\b(?:số dư|so du|balance|với|voi|có|co)\b',
-                        caseSensitive: false),
-                    '')
-                .trim();
-            break;
-          }
+        final found = findVndAmount(remaining);
+        if (found != null) {
+          balance = found.value;
+          walletName = found
+              .removeFrom(remaining)
+              .replaceAll(
+                  RegExp(r'(?<=^|\s)(?:số dư|so du|balance|với|voi|có|co)(?=\s|$)',
+                      caseSensitive: false),
+                  ' ')
+              .replaceAll(RegExp(r'\s+'), ' ')
+              .trim();
         }
 
         if (walletName.isEmpty) walletName = remaining;

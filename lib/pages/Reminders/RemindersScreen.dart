@@ -72,6 +72,27 @@ class _RemindersScreenState extends State<RemindersScreen> {
   }
 
   /// Returns urgency color based on how close the due date is
+  Future<int?> _pickWallet(BuildContext context, List<WalletModel> wallets) {
+    return showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Thanh toán từ ví nào?'),
+        children: [
+          for (final wallet in wallets)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, wallet.id),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(wallet.name ?? ''),
+                subtitle: Text(
+                    context.read<CurrencyProvider>().format(wallet.balance ?? 0)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Color _getDueDateColor(DateTime dueDate, bool isPaid, bool isDark) {
     if (isPaid) return isDark ? Colors.grey[500]! : Colors.grey[600]!;
     final daysLeft = dueDate.difference(DateTime.now()).inDays;
@@ -645,15 +666,24 @@ class _RemindersScreenState extends State<RemindersScreen> {
                               final transProxy = context.read<TransactionModelProxy>();
                               final walletProxy = context.read<WalletModelProxy>();
                               final groupProxy = context.read<GroupModelProxy>();
-                              final amountStr = currencyProvider.format(reminder.amount);
 
-                              await reminderProvider.togglePaidStatus(
+                              int? walletId;
+                              final wallets = walletProxy.getAll();
+                              if (newVal && wallets.length > 1) {
+                                walletId = await _pickWallet(context, wallets);
+                                if (walletId == null) return;
+                              }
+
+                              final moved = await reminderProvider.togglePaidStatus(
                                 reminder.id,
                                 newVal,
                                 transactionProxy: transProxy,
                                 walletProxy: walletProxy,
                                 groupProxy: groupProxy,
+                                walletId: walletId,
                               );
+                              if (moved == null) return;
+                              final amountStr = currencyProvider.format(moved);
 
                               if (newVal) {
                                 NotificationHelper.instance

@@ -89,6 +89,8 @@ async function initDatabase() {
         "updatedAt" TIMESTAMP DEFAULT NOW()
       );
       ALTER TABLE transactions_table ADD COLUMN IF NOT EXISTS "categorySource" VARCHAR(50);
+      -- "addToReport" bị các bản app cũ lưu ngược nghĩa nên không dùng để lọc báo cáo
+      ALTER TABLE transactions_table ADD COLUMN IF NOT EXISTS "excludeFromReport" BOOLEAN DEFAULT false;
     `);
 
     // Budgets table (thêm clientId để không bị nhân bản khi đồng bộ)
@@ -217,6 +219,22 @@ async function initDatabase() {
       ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "userAgent" VARCHAR(500);
       ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "expiresAt" TIMESTAMP;
       ALTER TABLE refresh_tokens ADD COLUMN IF NOT EXISTS "createdAt" TIMESTAMP DEFAULT NOW();
+      -- Token cũ lưu dạng uuid 36 ký tự: đổi sang bản băm SHA-256, người dùng không bị đăng xuất
+      UPDATE refresh_tokens SET token = encode(sha256(token::bytea), 'hex') WHERE length(token) = 36;
+    `);
+
+    // "editedAt": thời điểm người dùng sửa (ms), để thiết bị gửi muộn không ghi đè bản mới hơn
+    for (const table of ['wallets', 'groups', 'transactions_table', 'budgets', 'loans', 'loan_payments', 'reminders']) {
+      await client.query(`
+        ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS "editedAt" BIGINT;
+        CREATE INDEX IF NOT EXISTS idx_${table}_user_updated ON ${table} ("userId", "updatedAt");
+      `);
+    }
+    await client.query(`
+      CREATE INDEX IF NOT EXISTS idx_transactions_user_wallet ON transactions_table ("userId", "walletId");
+      CREATE INDEX IF NOT EXISTS idx_loan_payments_loan ON loan_payments ("loanId");
+      CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON refresh_tokens ("userId");
+      CREATE INDEX IF NOT EXISTS idx_processed_requests_time ON processed_requests ("processedAt");
     `);
 
     // Data Deletion Requests table

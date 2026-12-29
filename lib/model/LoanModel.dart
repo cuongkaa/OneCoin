@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../utils/notification_helper.dart';
+import '../services/ledger.dart';
 import '../services/sync_queue.dart';
+import 'TransactionModel.dart';
 
 class LoanModel {
   String id;
@@ -135,13 +138,23 @@ class LoanPayment {
   }
 }
 
-class LoanProvider extends ChangeNotifier {
+class LoanProvider extends ChangeNotifier with SessionBound {
   List<LoanModel> _loans = [];
   bool _isLoading = true;
 
   LoanProvider() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _loans = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
   List<LoanModel> get loans => _loans;
@@ -217,51 +230,92 @@ class LoanProvider extends ChangeNotifier {
     }
   }
 
-  Future<void> add(LoanModel loan) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('loans', loan.toMap());
-    await SyncQueue.instance.enqueue(
-      tableName: 'loans',
-      actionType: 'create',
-      recordId: loan.id,
-      payload: loan.toMap(),
+  /// Giao dịch app tự ghi khi tạo khoản vay / mỗi lần trả. Bản cũ dùng id ngẫu
+  /// nhiên nên phải dò theo đúng thời điểm, số tiền và ví.
+  static TransactionModel? _linked(Ledger ledger, String id, String? type,
+      double? amount, int? walletId, String? date,
+      [Set<String> taken = const {}]) {
+    final all = ledger.transactions.getAll();
+    return all.where((t) => t.id == id).firstOrNull ??
+        all
+            .where((t) =>
+                !t.id.startsWith('loan') &&
+                !taken.contains(t.id) &&
+                t.type == type &&
+                t.amount == amount &&
+                t.walletId == (walletId ?? 0) &&
+                t.date == date)
+            .firstOrNull;
+  }
+
+  static String loanTransactionId(String loanId) => 'loan_$loanId';
+  static String paymentTransactionId(String paymentId) =>
+      'loanpay_$paymentId';
+
+  static TransactionModel? _loanTransaction(Ledger ledger, LoanModel l) =>
+      _linked(ledger, loanTransactionId(l.id),
+          l.type == 'borrow' ? 'income' : 'expense', l.amount, l.walletId, l.date);
+
+  static TransactionModel? _paymentTransaction(
+          Ledger ledger, LoanModel l, LoanPayment p,
+          [Set<String> taken = const {}]) =>
+      _linked(ledger, paymentTransactionId(p.id),
+          l.type == 'borrow' ? 'expense' : 'income', p.amount, p.walletId, p.date, taken);
+
+  /// Tạo khoản vay cùng giao dịch và số dư ví. [transaction] phải có id
+  /// [loanTransactionId].
+  Future<void> open(
+      LoanModel loan, TransactionModel transaction, Ledger ledger) async {
+    await ledger.record(
+      add: [transaction],
+      also: [LocalWrite.create('loans', loan.toMap())],
     );
     await fetchAll();
   }
 
-  Future<void> update(LoanModel loan) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.update('loans', loan.toMap(), where: 'id = ?', whereArgs: [loan.id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'loans',
-      actionType: 'update',
-      recordId: loan.id,
-      payload: loan.toMap(),
+  /// Sửa khoản vay; giao dịch gốc và số dư ví đổi theo.
+  Future<void> edit(LoanModel loan, Ledger ledger) async {
+    final old = getById(loan.id);
+    final tx = old == null ? null : _loanTransaction(ledger, old);
+    _settle(loan, loan.paidAmount ?? 0);
+    await ledger.record(
+      update: [
+        if (tx != null)
+          TransactionModel.fromMap({
+            ...tx.toMap(),
+            'amount': loan.amount,
+            'walletId': loan.walletId ?? 0,
+            'date': loan.date,
+          }, group: tx.group),
+      ],
+      also: [LocalWrite.update('loans', loan.toMap())],
     );
     await fetchAll();
   }
 
-  Future<void> delete(String id) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    // Soft delete loan
-    await db.update('loans', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'loans',
-      actionType: 'delete',
-      recordId: id,
-      payload: {'id': id, 'isDeleted': 1},
-    );
-    // Soft delete associated payments
-    await db.update('loan_payments', {'isDeleted': 1, 'updatedAt': now}, where: 'loanId = ?', whereArgs: [id]);
-    await NotificationHelper.instance.cancelNotification(id.hashCode & 0x7FFFFFFF);
-    await fetchAll();
-  }
+  /// Xoá khoản vay. [withTransactions]: xoá cả giao dịch đã ghi và hoàn số dư.
+  Future<void> remove(String id, Ledger ledger,
+      {required bool withTransactions}) async {
+    final loan = getById(id);
+    if (loan == null) return;
+    final linked = <String, TransactionModel>{};
+    if (withTransactions) {
+      void take(TransactionModel? t) {
+        if (t != null) linked[t.id] = t;
+      }
 
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('loans');
-    await db.delete('loan_payments');
+      take(_loanTransaction(ledger, loan));
+      for (final p in await getPayments(id)) {
+        take(_paymentTransaction(ledger, loan, p, linked.keys.toSet()));
+      }
+    }
+    await ledger.record(
+      remove: linked.values.toList(),
+      also: [
+        LocalWrite.delete('loans', id, cascade: {'loan_payments': 'loanId'}),
+      ],
+    );
+    await NotificationHelper.instance.cancelNotification(id.hashCode);
     await fetchAll();
   }
 
@@ -279,51 +333,56 @@ class LoanProvider extends ChangeNotifier {
     return payments;
   }
 
-  Future<void> _recalculateLoanPaidAmount(String loanId) async {
-    final loan = getById(loanId);
+  static void _settle(LoanModel loan, double paid) {
+    final amount = loan.amount ?? 0;
+    loan.paidAmount = paid.clamp(0, amount).toDouble();
+    loan.status = paid <= 0
+        ? 'unpaid'
+        : paid >= amount
+            ? 'paid'
+            : 'partial';
+  }
+
+  Future<double> _paidTotal(String loanId) async =>
+      (await getPayments(loanId)).fold<double>(0, (sum, p) => sum + p.amount);
+
+  /// Ghi một lần trả cùng giao dịch và số dư ví. [transaction] phải có id
+  /// [paymentTransactionId].
+  Future<void> pay(LoanPayment payment, TransactionModel transaction,
+      Ledger ledger) async {
+    final loan = _copyOf(payment.loanId);
     if (loan == null) return;
-    final activePayments = await getPayments(loanId);
-    final totalPaid = activePayments.fold<double>(0.0, (sum, p) => sum + p.amount);
-    final loanAmt = loan.amount ?? 0.0;
-    if (totalPaid <= 0) {
-      loan.paidAmount = 0;
-      loan.status = 'unpaid';
-    } else if (totalPaid >= loanAmt && loanAmt > 0) {
-      loan.paidAmount = loanAmt;
-      loan.status = 'paid';
-      await NotificationHelper.instance.cancelNotification(loan.id.hashCode & 0x7FFFFFFF);
-    } else {
-      loan.paidAmount = totalPaid;
-      loan.status = 'partial';
+    _settle(loan, await _paidTotal(loan.id) + payment.amount);
+    await ledger.record(add: [
+      transaction
+    ], also: [
+      LocalWrite.create('loan_payments', payment.toMap()),
+      LocalWrite.update('loans', loan.toMap()),
+    ]);
+    if (loan.status == 'paid') {
+      await NotificationHelper.instance.cancelNotification(loan.id.hashCode);
     }
-    await update(loan);
+    await fetchAll();
   }
 
-  Future<void> addPayment(LoanPayment payment) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('loan_payments', payment.toMap());
-    await SyncQueue.instance.enqueue(
-      tableName: 'loan_payments',
-      actionType: 'create',
-      recordId: payment.id,
-      payload: payment.toMap(),
-    );
-
-    await _recalculateLoanPaidAmount(payment.loanId);
+  /// Xoá một lần trả, hoàn lại số dư ví.
+  Future<void> undoPayment(LoanPayment payment, Ledger ledger) async {
+    final loan = _copyOf(payment.loanId);
+    if (loan == null) return;
+    final tx = _paymentTransaction(ledger, loan, payment);
+    _settle(loan, await _paidTotal(loan.id) - payment.amount);
+    await ledger.record(remove: [
+      if (tx != null) tx
+    ], also: [
+      LocalWrite.delete('loan_payments', payment.id),
+      LocalWrite.update('loans', loan.toMap()),
+    ]);
+    await fetchAll();
   }
 
-  Future<void> deletePayment(LoanPayment payment) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    await db.update('loan_payments', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [payment.id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'loan_payments',
-      actionType: 'delete',
-      recordId: payment.id,
-      payload: {'id': payment.id, 'isDeleted': 1},
-    );
-
-    await _recalculateLoanPaidAmount(payment.loanId);
+  LoanModel? _copyOf(String id) {
+    final loan = getById(id);
+    return loan == null ? null : LoanModel.fromMap(loan.toMap());
   }
 
   double getTotalBorrowed() {

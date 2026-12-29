@@ -37,6 +37,7 @@ import 'model/ReminderModel.dart';
 import 'model/AppNotificationModel.dart';
 import 'utils/notification_helper.dart';
 import 'services/background_sync.dart';
+import 'widgets/AppLockGate.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -88,7 +89,7 @@ class MyApp extends StatelessWidget {
         ],
         child: Consumer2<ThemeProvider, LanguageProvider>(
           builder: (context, themeProvider, languageProvider, child) {
-            return MaterialApp(
+            return AppLockGate(builder: (context, lock) => MaterialApp(
               debugShowCheckedModeBanner: false,
               title: 'OneMoreCoin AI',
               initialRoute: '/',
@@ -191,6 +192,7 @@ class MyApp extends StatelessWidget {
                 );
               },
               navigatorObservers: [ClearFocusOnPush()],
+              builder: lock,
               theme: themeProvider.themeData,
               localizationsDelegates: const [
                 AppLocalizationsDelegate(),
@@ -203,7 +205,7 @@ class MyApp extends StatelessWidget {
                 Locale('en'),
               ],
               locale: languageProvider.locale,
-            );
+            ));
           },
         ),
       ),

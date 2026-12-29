@@ -3,12 +3,13 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:onemorecoin/utils/money_input.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/commons/Constants.dart';
 import 'package:onemorecoin/model/BudgetModel.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
 import 'package:onemorecoin/utils/MyDateUtils.dart';
-import 'package:onemorecoin/utils/Utils.dart';
 import 'package:provider/provider.dart';
 
 import '../../../Objects/AlertDiaLogItem.dart';
@@ -69,9 +70,8 @@ class _AddBudgetState extends State<AddBudget> {
     if(result != null){
       setState(() {
         _selectedWallet = result['wallet'];
-        _currency = _selectedWallet.currency!;
-        double parsedAmount = amountField.text.isEmpty ? 0 : Utils.unCurrencyFormat(amountField.text);
-        _amount = _currency == 'USD' ? parsedAmount * 26294.0 : parsedAmount;
+        _currency = _selectedWallet.currency ?? _currency;
+        _amount = amountFromInput(amountField.text, currency: _currency);
       });
     }
   }
@@ -229,9 +229,9 @@ class _AddBudgetState extends State<AddBudget> {
       _isEdit = true;
       _selectedGroup = widget.budgetModel!.group!;
       _selectedWallet = widget.budgetModel!.wallet!;
-      amountField.text = Utils.currencyFormat(widget.budgetModel!.budget!, withoutUnit: true);
+      _currency = widget.budgetModel!.unit ?? 'VND';
       _amount = widget.budgetModel!.budget!;
-      _currency = widget.budgetModel!.unit!;
+      amountField.text = amountToInput(_amount, currency: _currency);
       _fromDate = DateTime.parse(widget.budgetModel!.fromDate!);
       _toDate = DateTime.parse(widget.budgetModel!.toDate!);
       _noteValue = widget.budgetModel!.note!;
@@ -246,8 +246,8 @@ class _AddBudgetState extends State<AddBudget> {
 
     amountField.addListener(() {
       setState(() {
-        double parsedAmount = amountField.text.isEmpty ? 0 : Utils.unCurrencyFormat(amountField.text);
-        _amount = _currency == 'USD' ? parsedAmount * 26294.0 : parsedAmount;
+        _amount = amountFromInput(amountField.text,
+            currency: _currency, original: widget.budgetModel?.budget);
         _isCleanAmount = amountField.text.isNotEmpty;
       });
     });
@@ -448,18 +448,12 @@ class _AddBudgetState extends State<AddBudget> {
                                             controller: amountField,
                                             focusNode: _amountFocusNode,
                                             maxLength: Constants.MAX_LENGTH_AMOUNT_INPUT,
-                                            inputFormatters: [TextInputFormatter.withFunction((oldValue, newValue)  {
-                                              String value = newValue.text.isEmpty ? "0" : Utils.currencyFormat(Utils.unCurrencyFormat(newValue.text), withoutUnit: true, rawFormat: true);
-                                              return newValue.copyWith(
-                                                  text: value,
-                                                  selection: TextSelection.collapsed(offset: value.length)
-                                              );
-                                            })],
+                                            inputFormatters: [MoneyInputFormatter(decimals: () => _currency == 'USD', emptyText: '0')],
                                             validator: (value) {
                                               if (value == null || value.trim().isEmpty) {
                                                 return s.get('please_enter_budget_amount') ?? 'Vui lòng nhập số tiền định mức';
                                               }
-                                              double? amountVal = double.tryParse(value.replaceAll(RegExp(r'[^0-9]'), ''));
+                                              double? amountVal = parseMoney(value);
                                               if (amountVal == null || amountVal <= 0) {
                                                 return s.get('amount_greater_than_0') ?? 'Số tiền phải lớn hơn 0';
                                               }

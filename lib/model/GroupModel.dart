@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
+import '../utils/id_generator.dart';
 import '../services/sync_queue.dart';
 
 class GroupModel {
@@ -46,13 +48,23 @@ class GroupModel {
   }
 }
 
-class GroupModelProxy extends ChangeNotifier {
+class GroupModelProxy extends ChangeNotifier with SessionBound {
   List<GroupModel> _groups = [];
   bool _isLoading = true;
 
   GroupModelProxy() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _groups = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
 
@@ -173,51 +185,22 @@ class GroupModelProxy extends ChangeNotifier {
   }
 
   Future<void> add(GroupModel group) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('groups', group.toMap());
-    await SyncQueue.instance.enqueue(
-      tableName: 'groups',
-      actionType: 'create',
-      recordId: group.id.toString(),
-      payload: group.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.create('groups', group.toMap())]);
     await fetchAll();
   }
 
   Future<void> update(GroupModel group) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.update('groups', group.toMap(), where: 'id = ?', whereArgs: [group.id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'groups',
-      actionType: 'update',
-      recordId: group.id.toString(),
-      payload: group.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.update('groups', group.toMap())]);
     await fetchAll();
   }
 
   Future<void> delete(GroupModel group) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    await db.update('groups', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [group.id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'groups',
-      actionType: 'delete',
-      recordId: group.id.toString(),
-      payload: {'id': group.id, 'isDeleted': 1},
-    );
+    await SyncQueue.instance.commit([LocalWrite.delete('groups', group.id)]);
     await fetchAll();
   }
 
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('groups');
-    await _insertInitialGroups();
-    await fetchAll();
-  }
 
-  int getId() {
-    if (_groups.isEmpty) return 1;
-    return _groups.map((g) => g.id).reduce((a, b) => a > b ? a : b) + 1;
-  }
+  int getId() => newClientId(_groups.map((e) => e.id));
 }

@@ -130,6 +130,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
         downloadUrl: url,
         fileName: widget.updateResult.apkFileName ?? 'OneMoreCoin-update.apk',
         expectedBytes: widget.updateResult.apkSizeBytes,
+        expectedSha256: widget.updateResult.apkSha256,
         onProgress: (received, total) {
           if (!mounted) return;
           setState(() {

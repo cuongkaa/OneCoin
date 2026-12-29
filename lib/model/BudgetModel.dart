@@ -1,5 +1,8 @@
 import 'package:flutter/cupertino.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
+import '../utils/id_generator.dart';
+import '../utils/MyDateUtils.dart';
 import '../services/sync_queue.dart';
 import 'GroupModel.dart';
 import 'TransactionModel.dart';
@@ -80,20 +83,76 @@ class BudgetModel {
   }
 }
 
-class BudgetModelProxy extends ChangeNotifier {
+class BudgetModelProxy extends ChangeNotifier with SessionBound {
   List<BudgetModel> _budgets = [];
   bool _isLoading = true;
 
   BudgetModelProxy() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _budgets = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
 
   Future<void> init() async {
     _isLoading = true;
     notifyListeners();
+    await rollOver();
     await fetchAll();
+  }
+
+  /// Ngân sách "lặp lại theo kỳ" đã hết hạn: tạo bản cho kỳ hiện tại, bản cũ giữ
+  /// lại làm lịch sử.
+  Future<void> rollOver([DateTime? today]) async {
+    final now = today ?? DateTime.now();
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query('budgets',
+        where: 'isRepeat = 1 AND (isDeleted = 0 OR isDeleted IS NULL)');
+    final writes = <LocalWrite>[];
+    for (final row in rows) {
+      final old = BudgetModel.fromMap(row);
+      final end = DateTime.tryParse(old.toDate ?? '');
+      if (end == null || !MyDateUtils.dateOnly(now).isAfter(end)) continue;
+      final period = switch (old.budgetType) {
+        'week' => MyDateUtils.getFromToWeek(now),
+        'quarter' => MyDateUtils.getFromToQuarter(now),
+        'year' => MyDateUtils.getFromToYear(now),
+        _ => MyDateUtils.getFromToMonth(now),
+      };
+      final id = _nextPeriodId(old.id, period.first);
+      final exists =
+          await db.query('budgets', where: 'id = ?', whereArgs: [id]);
+      if (exists.isEmpty) {
+        writes.add(LocalWrite.create(
+            'budgets',
+            BudgetModel.fromMap({
+              ...row,
+              'id': id,
+              'fromDate': period.first.toString(),
+              'toDate': period.last.toString(),
+            }).toMap()));
+      }
+      writes.add(LocalWrite.update('budgets', (old..isRepeat = false).toMap()));
+    }
+    if (writes.isNotEmpty) await SyncQueue.instance.commit(writes);
+  }
+
+  /// Hai máy cùng tài khoản phải ra cùng một id, nếu không sẽ có hai ngân sách.
+  static int _nextPeriodId(int oldId, DateTime from) {
+    var hash = 0x811c9dc5;
+    for (final unit in '$oldId|${from.year}-${from.month}-${from.day}'.codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xFFFFFFFF;
+    }
+    return 0x40000000 | (hash & 0x3FFFFFFF);
   }
 
   Future<void> fetchAll() async {
@@ -159,15 +218,7 @@ class BudgetModelProxy extends ChangeNotifier {
   }
 
   Future<void> deleteById(int id) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    await db.update('budgets', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'budgets',
-      actionType: 'delete',
-      recordId: id.toString(),
-      payload: {'id': id, 'isDeleted': 1},
-    );
+    await SyncQueue.instance.commit([LocalWrite.delete('budgets', id)]);
     await fetchAll();
   }
 
@@ -194,32 +245,17 @@ class BudgetModelProxy extends ChangeNotifier {
     return list;
   }
 
-  int getId() {
-    if (_budgets.isEmpty) return 1;
-    return _budgets.map((b) => b.id).reduce((x, y) => x > y ? x : y) + 1;
-  }
+  int getId() => newClientId(_budgets.map((e) => e.id));
 
   Future<void> add(BudgetModel budget) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('budgets', budget.toMap());
-    await SyncQueue.instance.enqueue(
-      tableName: 'budgets',
-      actionType: 'create',
-      recordId: budget.id.toString(),
-      payload: budget.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.create('budgets', budget.toMap())]);
     await fetchAll();
   }
 
   Future<void> update(BudgetModel budget) async {
-    final db = await DatabaseHelper.instance.database;
-    await db.update('budgets', budget.toMap(), where: 'id = ?', whereArgs: [budget.id]);
-    await SyncQueue.instance.enqueue(
-      tableName: 'budgets',
-      actionType: 'update',
-      recordId: budget.id.toString(),
-      payload: budget.toMap(),
-    );
+    await SyncQueue.instance
+        .commit([LocalWrite.update('budgets', budget.toMap())]);
     await fetchAll();
   }
 
@@ -227,9 +263,4 @@ class BudgetModelProxy extends ChangeNotifier {
     await deleteById(budget.id);
   }
 
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('budgets');
-    await fetchAll();
-  }
 }

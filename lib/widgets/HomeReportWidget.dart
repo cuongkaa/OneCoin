@@ -62,27 +62,7 @@ class _HomeReportWidgetState extends State<HomeReportWidget> {
     for (final item in listTab) {
       item.transactions.clear();
     }
-    for (final tran in transactions) {
-      final dt = tran.parsedDate;
-      if (dt == null) continue;
-      for (final tab in listTab) {
-        if (tab.isAll) {
-          tab.transactions.add(tran);
-          break;
-        }
-        if (tab.isFuture) {
-          if (MyDateUtils.isAfter(dt, tab.from)) {
-            tab.transactions.add(tran);
-            break;
-          }
-        } else {
-          if (MyDateUtils.isBetween(dt, tab.from, tab.to)) {
-            tab.transactions.add(tran);
-            break;
-          }
-        }
-      }
-    }
+    TabTransaction.distribute(listTab, transactions);
 
     final result = <ChartData>[];
     for (final tab in listTab) {
@@ -98,8 +78,8 @@ class _HomeReportWidgetState extends State<HomeReportWidget> {
       if (CurrencyProvider.currentCurrency == 'USD') {
         result.add(ChartData(
           Utils.translateTabName(context, tab.name),
-          expense / 26294.0,
-          income / 26294.0,
+          expense / CurrencyProvider.usdToVnd,
+          income / CurrencyProvider.usdToVnd,
           expense,
           income,
         ));
@@ -165,14 +145,17 @@ class _HomeReportWidgetState extends State<HomeReportWidget> {
         isDark ? AppPalette.textSecondaryDark : AppPalette.textSecondaryLight;
 
     final groupsLen = context.watch<GroupModelProxy>().getAll().length;
-    transactions = context.watch<TransactionModelProxy>().getAll();
+    transactions = context
+        .watch<TransactionModelProxy>()
+        .getAll()
+        .where((t) => !t.excludeFromReport)
+        .toList();
     final lang = s.languageCode;
     final curr = CurrencyProvider.currentCurrency;
 
     final nextRevision = Object.hash(
-      transactions.length,
-      transactions.isEmpty ? '' : transactions.first.id,
-      transactions.isEmpty ? 0.0 : transactions.first.amount,
+      Object.hashAll(transactions.map(
+          (t) => Object.hash(t.id, t.amount, t.date, t.type, t.groupId))),
       groupsLen,
       chartType,
       curr,

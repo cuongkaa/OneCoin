@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -35,6 +36,9 @@ class AppUpdateResult {
   final String? apkDownloadUrl;
   final String? apkFileName;
   final int? apkSizeBytes;
+
+  /// SHA-256 (hex) do GitHub tính khi tải file lên.
+  final String? apkSha256;
   final String? releasePageUrl;
   final String? errorMessage;
 
@@ -47,6 +51,7 @@ class AppUpdateResult {
     this.apkDownloadUrl,
     this.apkFileName,
     this.apkSizeBytes,
+    this.apkSha256,
     this.releasePageUrl,
     this.errorMessage,
   });
@@ -212,6 +217,7 @@ class AppUpdateService {
           apkDownloadUrl: apkUrl,
           apkFileName: apkName ?? 'OneMoreCoin-$tagName.apk',
           apkSizeBytes: apkSize,
+          apkSha256: parseSha256Digest(apkAsset?['digest']),
           releasePageUrl: htmlUrl,
         );
       }
@@ -237,10 +243,41 @@ class AppUpdateService {
     }
   }
 
+  /// GitHub trả về dạng `sha256:<64 ký tự hex>`.
+  static String? parseSha256Digest(Object? digest) =>
+      RegExp(r'^sha256:([0-9a-f]{64})$')
+          .firstMatch(digest?.toString().toLowerCase() ?? '')
+          ?.group(1);
+
+  /// Ném lỗi và xoá file nếu APK thiếu, hỏng hoặc không khớp SHA-256.
+  static Future<void> verifyApk(
+    File file, {
+    required String? expectedSha256,
+    int expectedBytes = 0,
+  }) async {
+    String? problem;
+    final length = await file.length();
+    if (length < 1024 || (expectedBytes > 0 && length < expectedBytes)) {
+      problem =
+          'File APK tải chưa đầy đủ do kết nối bị gián đoạn. Vui lòng thử lại.';
+    } else if (expectedSha256 == null) {
+      problem = 'Bản phát hành không có mã kiểm SHA-256 nên không thể cài tự động.';
+    } else if ((await sha256.bind(file.openRead()).first).toString() !=
+        expectedSha256.toLowerCase()) {
+      problem = 'File APK không khớp mã kiểm SHA-256. Vui lòng tải lại.';
+    }
+    if (problem == null) return;
+    try {
+      await file.delete();
+    } catch (_) {}
+    throw HttpException(problem);
+  }
+
   static Future<String> downloadApk({
     required String downloadUrl,
     required String fileName,
     int? expectedBytes,
+    required String? expectedSha256,
     void Function(int received, int total)? onProgress,
   }) async {
     Directory? baseDir;
@@ -297,29 +334,8 @@ class AppUpdateService {
         await sink.close();
       }
 
-      // Verify APK file integrity (non-empty, matches expected size, valid ZIP/APK 'PK' magic bytes)
-      final fileLen = await file.length();
-      if (fileLen < 1024 || (total > 0 && fileLen < total)) {
-        try {
-          await file.delete();
-        } catch (_) {}
-        throw const HttpException(
-          'File APK tải chưa đầy đủ do kết nối bị gián đoạn. Vui lòng thử lại.',
-        );
-      }
-
-      final raf = await file.open();
-      try {
-        final header = await raf.read(2);
-        if (header.length < 2 || header[0] != 0x50 || header[1] != 0x4B) {
-          throw const HttpException(
-            'File tải về không phải gói APK hợp lệ. Vui lòng thử lại.',
-          );
-        }
-      } finally {
-        await raf.close();
-      }
-
+      await verifyApk(file,
+          expectedSha256: expectedSha256, expectedBytes: total);
       return filePath;
     } finally {
       client.close();

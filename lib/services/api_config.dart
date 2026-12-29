@@ -81,6 +81,7 @@ class ApiConfig {
   // Sync & AI endpoints
   static String get syncUpload => '$baseUrl/sync/upload';
   static String get syncDownload => '$baseUrl/sync/download';
+  static String get syncData => '$baseUrl/sync/data';
   static String get aiParseTransaction => '$baseUrl/ai/parse-transaction';
   static String get aiScanReceipt => '$baseUrl/ai/scan-receipt';
 

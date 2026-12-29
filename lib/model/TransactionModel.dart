@@ -3,9 +3,9 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import '../Objects/ShowType.dart';
 import '../Objects/TabTransaction.dart';
-import '../utils/MyDateUtils.dart';
 import '../utils/Utils.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../services/sync_queue.dart';
 import 'GroupModel.dart';
 import 'WalletModel.dart';
@@ -27,7 +27,11 @@ class TransactionModel {
   DateTime? _parsedDateCache;
   bool _dateParsed = false;
   String? note;
+  /// Chỉ giữ để tương thích: các bản cũ lưu ngược nghĩa. Dùng [excludeFromReport].
   bool? addToReport;
+
+  /// Không tính vào các con số báo cáo; số dư ví và ngân sách vẫn tính.
+  bool excludeFromReport;
   String? notifyDate;
   int walletId;
   int groupId;
@@ -45,6 +49,7 @@ class TransactionModel {
     String? date,
     this.note,
     this.addToReport = true,
+    this.excludeFromReport = false,
     this.notifyDate,
     required this.walletId,
     required this.groupId,
@@ -81,6 +86,7 @@ class TransactionModel {
       'date': _date,
       'note': note,
       'addToReport': (addToReport ?? true) ? 1 : 0,
+      'excludeFromReport': excludeFromReport ? 1 : 0,
       'notifyDate': notifyDate,
       'walletId': walletId,
       'groupId': groupId,
@@ -99,6 +105,7 @@ class TransactionModel {
       date: map['date'],
       note: map['note'],
       addToReport: map['addToReport'] == 1,
+      excludeFromReport: map['excludeFromReport'] == 1,
       notifyDate: map['notifyDate'],
       walletId: map['walletId'] ?? 0,
       groupId: map['groupId'] ?? 0,
@@ -109,7 +116,7 @@ class TransactionModel {
   }
 }
 
-class TransactionModelProxy extends ChangeNotifier {
+class TransactionModelProxy extends ChangeNotifier with SessionBound {
   List<TransactionModel> _transactions = [];
   Map<int, WalletModel> _walletMap = {};
   Map<int, GroupModel> _groupMap = {};
@@ -119,8 +126,22 @@ class TransactionModelProxy extends ChangeNotifier {
   bool _isLoading = true;
 
   TransactionModelProxy() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _transactions = [];
+    _walletMap = {};
+    _groupMap = {};
+    _walletModel = WalletModel(0, name: null, icon: null, currency: "VND");
+    generateListTabTransactionInTransactionPage(true, showType, _walletModel);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
 
@@ -231,72 +252,37 @@ class TransactionModelProxy extends ChangeNotifier {
     return list.sublist(list.length - limit, list.length);
   }
 
-  /// Thêm giao dịch tức thì trên RAM + ghi SQLite, đẩy SyncQueue bất đồng bộ và chỉ notify 1 lần
-  Future<void> add(TransactionModel transaction) async {
-    final payload = transaction.toMap();
-    final db = await DatabaseHelper.instance.database;
-    await db.insert('transactions_table', payload);
-    await _ensureLookupMapsLoaded(transaction);
-
-    _transactions.add(transaction);
-    _transactions.sort((a, b) => b.dateEpochMs.compareTo(a.dateEpochMs));
-    listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
-
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'transactions_table',
-      actionType: 'create',
-      recordId: transaction.id,
-      payload: payload,
-    ));
-  }
-
-  /// Cập nhật giao dịch trực tiếp trên RAM (<1ms), không đọc lại toàn bộ 3 bảng từ đĩa
-  Future<void> update(TransactionModel transaction) async {
-    final payload = transaction.toMap();
-    final db = await DatabaseHelper.instance.database;
-    await db.update('transactions_table', payload, where: 'id = ?', whereArgs: [transaction.id]);
-    await _ensureLookupMapsLoaded(transaction);
-
-    final idx = _transactions.indexWhere((t) => t.id == transaction.id);
-    if (idx != -1) {
-      _transactions[idx] = transaction;
-    } else {
-      _transactions.add(transaction);
+  /// Đưa các giao dịch đã ghi vào SQLite lên màn hình, không đọc lại từ đĩa.
+  Future<void> applyCommitted({
+    List<TransactionModel> saved = const [],
+    Set<String> removedIds = const {},
+  }) async {
+    for (final t in saved) {
+      await _ensureLookupMapsLoaded(t);
     }
+    final replaced = {...removedIds, for (final t in saved) t.id};
+    _transactions.removeWhere((t) => replaced.contains(t.id));
+    _transactions.addAll(saved);
     _transactions.sort((a, b) => b.dateEpochMs.compareTo(a.dateEpochMs));
-    listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
-
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'transactions_table',
-      actionType: 'update',
-      recordId: transaction.id,
-      payload: payload,
-    ));
+    generateListTabTransactionInTransactionPage(true, showType, walletModel);
   }
 
-  Future<void> delete(TransactionModel transaction) => deleteById(transaction.id);
+  /// Ghi riêng giao dịch, KHÔNG đổi số dư ví. Màn hình phải dùng `Ledger`.
+  Future<void> add(TransactionModel transaction) async {
+    await SyncQueue.instance.commit(
+        [LocalWrite.create('transactions_table', transaction.toMap())]);
+    await applyCommitted(saved: [transaction]);
+  }
+
+  Future<void> update(TransactionModel transaction) async {
+    await SyncQueue.instance.commit(
+        [LocalWrite.update('transactions_table', transaction.toMap())]);
+    await applyCommitted(saved: [transaction]);
+  }
 
   Future<void> deleteById(String id) async {
-    final db = await DatabaseHelper.instance.database;
-    final now = DateTime.now().toIso8601String();
-    await db.update('transactions_table', {'isDeleted': 1, 'updatedAt': now}, where: 'id = ?', whereArgs: [id]);
-
-    _transactions.removeWhere((t) => t.id == id);
-    listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
-
-    unawaited(SyncQueue.instance.enqueue(
-      tableName: 'transactions_table',
-      actionType: 'delete',
-      recordId: id,
-      payload: {'id': id, 'isDeleted': 1},
-    ));
-  }
-
-  Future<void> deleteAll() async {
-    final db = await DatabaseHelper.instance.database;
-    await db.delete('transactions_table');
-    _transactions.clear();
-    listTab = generateListTabTransactionInTransactionPage(true, showType, walletModel);
+    await SyncQueue.instance.commit([LocalWrite.delete('transactions_table', id)]);
+    await applyCommitted(removedIds: {id});
   }
 
   List<TransactionModel> getAllForBudget(int groupId, int walletId, String? fromDate, String? toDate) {
@@ -346,28 +332,8 @@ class TransactionModelProxy extends ChangeNotifier {
       ..clear()
       ..addAll(listTabNoTransaction);
 
-    final transactions = getTransactionByWalletId(_walletModel.id);
-    for (final tran in transactions) {
-      final dt = tran.parsedDate;
-      if (dt == null) continue;
-      for (final tab in listTab) {
-        if (tab.isAll) {
-          tab.transactions.add(tran);
-          break;
-        }
-        if (tab.isFuture) {
-          if (MyDateUtils.isAfter(dt, tab.from)) {
-            tab.transactions.add(tran);
-            break;
-          }
-        } else {
-          if (MyDateUtils.isBetween(dt, tab.from, tab.to)) {
-            tab.transactions.add(tran);
-            break;
-          }
-        }
-      }
-    }
+    TabTransaction.distribute(
+        listTab, getTransactionByWalletId(_walletModel.id));
     notifyListeners();
     return listTab;
   }

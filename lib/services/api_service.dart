@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
+import 'package:onemorecoin/services/token_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_config.dart';
 
@@ -16,6 +17,7 @@ class ApiService {
   String? _refreshToken;
   String? _cachedDeviceId;
   bool _tokensLoaded = false;
+  final TokenStore _store = TokenStore();
   Future<bool>? _refreshFuture;
 
   bool? _cachedReachable;
@@ -25,6 +27,9 @@ class ApiService {
   static const Duration _onlineCacheTtl = Duration(seconds: 30);
   static const Duration _offlineCacheTtl = Duration(seconds: 20);
   static const Duration _requestTimeout = Duration(seconds: 8);
+
+  /// Đồng bộ toàn bộ dữ liệu nặng hơn nhiều và máy chủ có thể đang khởi động nguội.
+  static const Duration _bulkSyncTimeout = Duration(seconds: 60);
 
   static bool _isNetworkException(Object error) {
     if (error is TimeoutException ||
@@ -57,8 +62,10 @@ class ApiService {
     await ApiConfig.ensureLoaded();
     if (_tokensLoaded) return;
     final prefs = await SharedPreferences.getInstance();
-    _accessToken = prefs.getString('jwt_token');
-    _refreshToken = prefs.getString('refresh_token');
+    final tokens = await _store.read();
+    if (_tokensLoaded) return; // vừa đăng nhập/đăng xuất trong lúc đọc
+    _accessToken = tokens.access;
+    _refreshToken = tokens.refresh;
     _cachedDeviceId = prefs.getString('device_id');
     _tokensLoaded = true;
   }
@@ -80,25 +87,22 @@ class ApiService {
     _accessToken = accessToken;
     _refreshToken = refreshToken;
     _tokensLoaded = true;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('jwt_token', accessToken);
-    await prefs.setString('refresh_token', refreshToken);
-  }
-
-  Future<void> saveToken(String token) async {
-    _accessToken = token;
-    _tokensLoaded = true;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('jwt_token', token);
+    await _store.write(access: accessToken, refresh: refreshToken);
   }
 
   Future<void> clearToken() async {
     _accessToken = null;
     _refreshToken = null;
     _tokensLoaded = true;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('jwt_token');
-    await prefs.remove('refresh_token');
+    await _store.clear();
+  }
+
+  /// Thu hồi phiên trên máy chủ; lỗi mạng thì bỏ qua (token tự hết hạn).
+  Future<void> revokeSession() async {
+    await _ensureTokensLoaded();
+    final refreshToken = _refreshToken;
+    if (refreshToken == null) return;
+    await post(ApiConfig.logout, {'refreshToken': refreshToken});
   }
 
   Future<bool> hasToken() async {
@@ -402,7 +406,8 @@ class ApiService {
     return result;
   }
 
-  Future<Map<String, dynamic>> get(String url) async {
+  Future<Map<String, dynamic>> get(String url,
+      {Duration timeout = _requestTimeout}) async {
     await ApiConfig.ensureLoaded();
     if (ApiConfig.isOfflineOnlyMode) {
       return {'success': false, 'networkError': true, 'error': 'Offline mode'};
@@ -410,11 +415,11 @@ class ApiService {
     try {
       var response = await _client
           .get(Uri.parse(url), headers: await _headers())
-          .timeout(_requestTimeout);
+          .timeout(timeout);
       if (response.statusCode == 401 && await _tryRefreshToken()) {
         response = await _client
             .get(Uri.parse(url), headers: await _headers())
-            .timeout(_requestTimeout);
+            .timeout(timeout);
       }
       _markReachable(response.statusCode < 500);
       return {
@@ -435,8 +440,8 @@ class ApiService {
     }
   }
 
-  Future<Map<String, dynamic>> post(
-      String url, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> post(String url, Map<String, dynamic> body,
+      {Duration timeout = _requestTimeout}) async {
     await ApiConfig.ensureLoaded();
     if (ApiConfig.isOfflineOnlyMode) {
       return {'success': false, 'networkError': true, 'error': 'Offline mode'};
@@ -445,12 +450,12 @@ class ApiService {
       final encoded = jsonEncode(body);
       var response = await _client
           .post(Uri.parse(url), headers: await _headers(), body: encoded)
-          .timeout(_requestTimeout);
+          .timeout(timeout);
 
       if (response.statusCode == 401 && await _tryRefreshToken()) {
         response = await _client
             .post(Uri.parse(url), headers: await _headers(), body: encoded)
-            .timeout(_requestTimeout);
+            .timeout(timeout);
       }
       _markReachable(response.statusCode < 500);
       return {
@@ -507,20 +512,23 @@ class ApiService {
     }
   }
 
-  Future<Map<String, dynamic>> delete(String url) async {
+  Future<Map<String, dynamic>> delete(String url,
+      {Map<String, dynamic>? body, Duration timeout = _requestTimeout}) async {
     await ApiConfig.ensureLoaded();
     if (ApiConfig.isOfflineOnlyMode) {
       return {'success': false, 'networkError': true, 'error': 'Offline mode'};
     }
     try {
       var response = await _client
-          .delete(Uri.parse(url), headers: await _headers())
-          .timeout(_requestTimeout);
+          .delete(Uri.parse(url), headers: await _headers(),
+              body: body == null ? null : jsonEncode(body))
+          .timeout(timeout);
 
       if (response.statusCode == 401 && await _tryRefreshToken()) {
         response = await _client
-            .delete(Uri.parse(url), headers: await _headers())
-            .timeout(_requestTimeout);
+            .delete(Uri.parse(url), headers: await _headers(),
+              body: body == null ? null : jsonEncode(body))
+            .timeout(timeout);
       }
       _markReachable(response.statusCode < 500);
       return {
@@ -542,7 +550,15 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> syncUpload(Map<String, dynamic> allData) =>
-      post(ApiConfig.syncUpload, allData);
+      post(ApiConfig.syncUpload, allData, timeout: _bulkSyncTimeout);
 
-  Future<Map<String, dynamic>> syncDownload() => get(ApiConfig.syncDownload);
+  /// [since]: chỉ lấy thay đổi kể từ mốc `syncedAt` của lần tải trước.
+  Future<Map<String, dynamic>> syncDownload({String? since}) => get(
+      since == null
+          ? ApiConfig.syncDownload
+          : '${ApiConfig.syncDownload}?since=${Uri.encodeQueryComponent(since)}',
+      timeout: _bulkSyncTimeout);
+
+  Future<Map<String, dynamic>> wipeCloudData(String password) =>
+      delete(ApiConfig.syncData, body: {'password': password}, timeout: _bulkSyncTimeout);
 }

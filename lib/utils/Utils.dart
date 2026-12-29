@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/model/BudgetModel.dart';
 import 'package:onemorecoin/model/TransactionModel.dart';
 import 'package:onemorecoin/utils/MyDateUtils.dart';
@@ -328,7 +329,7 @@ class Utils {
 
   static String currencyFormat(double amount, {bool withoutUnit = false, bool rawFormat = false}) {
     if (!rawFormat && CurrencyProvider.currentCurrency == 'USD') {
-      final formatted = _usdFormatter.format(amount / 26294.0);
+      final formatted = _usdFormatter.format(amount / CurrencyProvider.usdToVnd);
       return withoutUnit ? formatted : "\$$formatted";
     }
     final result = _vndFormatter.format(amount);
@@ -337,7 +338,7 @@ class Utils {
 
   static String currencyFormatShort(double amount) {
     if (CurrencyProvider.currentCurrency == 'USD') {
-      return "\$${_usdFormatter.format(amount / 26294.0)}";
+      return "\$${_usdFormatter.format(amount / CurrencyProvider.usdToVnd)}";
     }
     if (amount >= 1000) {
       return '${(amount / 1000).toStringAsFixed(0)}k';
@@ -346,9 +347,7 @@ class Utils {
   }
 
   static double unCurrencyFormat(String amount) {
-    String result = amount.replaceAll(RegExp(r'[^\d.-]'), "");
-    if (result.isEmpty || result == '-' || result == '.') return 0.0;
-    return double.parse(result);
+    return parseMoney(amount) ?? 0.0;
   }
 
 
