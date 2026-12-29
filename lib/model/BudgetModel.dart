@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import '../utils/database_helper.dart';
 import '../services/session_events.dart';
+import '../utils/id_generator.dart';
 import '../services/sync_queue.dart';
 import 'GroupModel.dart';
 import 'TransactionModel.dart';
@@ -205,10 +206,7 @@ class BudgetModelProxy extends ChangeNotifier with SessionBound {
     return list;
   }
 
-  int getId() {
-    if (_budgets.isEmpty) return 1;
-    return _budgets.map((b) => b.id).reduce((x, y) => x > y ? x : y) + 1;
-  }
+  int getId() => newClientId(_budgets.map((e) => e.id));
 
   Future<void> add(BudgetModel budget) async {
     final db = await DatabaseHelper.instance.database;

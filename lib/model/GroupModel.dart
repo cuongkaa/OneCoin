@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../utils/database_helper.dart';
 import '../services/session_events.dart';
+import '../utils/id_generator.dart';
 import '../services/sync_queue.dart';
 
 class GroupModel {
@@ -227,8 +228,5 @@ class GroupModelProxy extends ChangeNotifier with SessionBound {
     await fetchAll();
   }
 
-  int getId() {
-    if (_groups.isEmpty) return 1;
-    return _groups.map((g) => g.id).reduce((a, b) => a > b ? a : b) + 1;
-  }
+  int getId() => newClientId(_groups.map((e) => e.id));
 }

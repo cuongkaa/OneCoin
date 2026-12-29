@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import '../utils/database_helper.dart';
 import '../services/session_events.dart';
+import '../utils/id_generator.dart';
 import '../services/sync_queue.dart';
 
 class WalletModel {
@@ -198,11 +199,5 @@ class WalletModelProxy extends ChangeNotifier with SessionBound {
     await add(defaultWallet);
   }
 
-  int getId() {
-    if (_wallets.isEmpty) {
-      return 1;
-    } else {
-      return _wallets.map((w) => w.id).reduce((a, b) => a > b ? a : b) + 1;
-    }
-  }
+  int getId() => newClientId(_wallets.map((e) => e.id));
 }

@@ -177,28 +177,57 @@ class ReminderProvider extends ChangeNotifier with SessionBound {
     }
   }
 
-  Future<void> togglePaidStatus(
+  final Set<String> _togglingIds = {};
+
+  /// Các giao dịch app tự tạo khi thanh toán nhắc hẹn này (mỗi lần trả một id).
+  static bool _isPaymentOf(String transactionId, String reminderId) =>
+      transactionId == 'reminder_$reminderId' ||
+      transactionId.startsWith('reminder_${reminderId}_');
+
+  /// Đánh dấu đã trả (tạo giao dịch, trừ ví [walletId] hoặc ví đầu tiên) hay bỏ
+  /// trả (xoá giao dịch, hoàn đúng số tiền vào đúng ví đã trừ).
+  /// Trả về số tiền đã trừ/hoàn, hoặc null nếu không làm gì.
+  Future<double?> togglePaidStatus(
     String id,
     bool isPaid, {
     required TransactionModelProxy transactionProxy,
     required WalletModelProxy walletProxy,
     required GroupModelProxy groupProxy,
+    int? walletId,
   }) async {
+    if (!_togglingIds.add(id)) return null; // Đang xử lý lần bấm trước
+    try {
+      return await _togglePaid(
+          id, isPaid, transactionProxy, walletProxy, groupProxy, walletId);
+    } finally {
+      _togglingIds.remove(id);
+    }
+  }
+
+  Future<double?> _togglePaid(
+    String id,
+    bool isPaid,
+    TransactionModelProxy transactionProxy,
+    WalletModelProxy walletProxy,
+    GroupModelProxy groupProxy,
+    int? walletId,
+  ) async {
     final index = _reminders.indexWhere((r) => r.id == id);
-    if (index == -1) return;
+    if (index == -1) return null;
 
     final reminder = _reminders[index];
+    if ((reminder.isPaid == 1) == isPaid) return null;
     final wallets = walletProxy.getAll();
-    if (wallets.isEmpty) return;
-    final wallet = wallets.first;
-
-    final transactionId = 'reminder_${reminder.id}';
+    double moved = 0;
 
     if (isPaid) {
-      // 1. Create expense transaction with dueDate as transaction date
+      if (wallets.isEmpty) return null;
+      final wallet = wallets.firstWhere((w) => w.id == walletId,
+          orElse: () => wallets.first);
       final groupId = await _getGroupIdForType(reminder.type, groupProxy);
-      final transaction = TransactionModel(
-        transactionId,
+      await transactionProxy.add(TransactionModel(
+        // Id mới cho mỗi lần trả: giao dịch cũ chỉ bị xoá mềm nên id cũ vẫn còn.
+        'reminder_${reminder.id}_${DateTime.now().microsecondsSinceEpoch}',
         title: reminder.title,
         amount: reminder.amount,
         unit: wallet.currency ?? 'VND',
@@ -208,19 +237,24 @@ class ReminderProvider extends ChangeNotifier with SessionBound {
         addToReport: true,
         walletId: wallet.id,
         groupId: groupId,
-      );
-      await transactionProxy.add(transaction);
-
-      // 2. Deduct wallet balance
-      wallet.balance = (wallet.balance ?? 0) - reminder.amount;
-      await walletProxy.update(wallet);
+      ));
+      await walletProxy.updateBalance(
+          wallet, (wallet.balance ?? 0) - reminder.amount);
+      moved = reminder.amount;
     } else {
-      // 1. Delete the auto-created transaction
-      await transactionProxy.deleteById(transactionId);
-
-      // 2. Refund wallet balance
-      wallet.balance = (wallet.balance ?? 0) + reminder.amount;
-      await walletProxy.update(wallet);
+      final payments = transactionProxy
+          .getAll()
+          .where((t) => _isPaymentOf(t.id, reminder.id))
+          .toList();
+      for (final payment in payments) {
+        await transactionProxy.deleteById(payment.id);
+        final amount = payment.amount ?? 0;
+        for (final wallet in wallets.where((w) => w.id == payment.walletId)) {
+          await walletProxy.updateBalance(
+              wallet, (wallet.balance ?? 0) + amount);
+        }
+        moved += amount;
+      }
     }
 
     // 3. Update reminder paid status
@@ -236,5 +270,6 @@ class ReminderProvider extends ChangeNotifier with SessionBound {
       note: reminder.note,
     );
     await updateReminder(updatedReminder);
+    return moved;
   }
 }
