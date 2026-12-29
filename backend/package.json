@@ -4,6 +4,8 @@
   "description": "REST API backend for OnMoreCoin app using Node.js, Express, and PostgreSQL",
   "main": "src/server.js",
   "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:integration": "node --test test/integration/*.test.js",
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "init-db": "node src/scripts/initDb.js",

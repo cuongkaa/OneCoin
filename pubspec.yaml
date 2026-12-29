@@ -71,6 +71,7 @@ dependencies:
   mobile_scanner: ^7.5.0
 
 dev_dependencies:
+  sqflite_common_ffi: ^2.4.0
   flutter_test:
     sdk: flutter
 
