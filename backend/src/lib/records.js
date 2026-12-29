@@ -24,6 +24,7 @@ const RECORDS = {
     columns: {
       title: str(255), amount: num(0), unit: str(10, 'VND'), type: str(50, 'expense'), date: str(50), note: str(10000),
       addToReport: bool(true), notifyDate: str(50), walletId: int(), groupId: int(), categorySource: str(50),
+      excludeFromReport: bool(false),
     },
   },
   budgets: {

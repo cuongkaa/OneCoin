@@ -209,6 +209,7 @@ class SyncService {
             'walletId': item['walletId'],
             'groupId': item['groupId'],
             'categorySource': item['categorySource'],
+            'excludeFromReport': _boolToInt(item['excludeFromReport']),
             'isDeleted': _boolToInt(item['isDeleted']),
             'updatedAt': item['updatedAt']?.toString(),
           },

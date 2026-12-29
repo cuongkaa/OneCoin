@@ -89,6 +89,8 @@ async function initDatabase() {
         "updatedAt" TIMESTAMP DEFAULT NOW()
       );
       ALTER TABLE transactions_table ADD COLUMN IF NOT EXISTS "categorySource" VARCHAR(50);
+      -- "addToReport" bị các bản app cũ lưu ngược nghĩa nên không dùng để lọc báo cáo
+      ALTER TABLE transactions_table ADD COLUMN IF NOT EXISTS "excludeFromReport" BOOLEAN DEFAULT false;
     `);
 
     // Budgets table (thêm clientId để không bị nhân bản khi đồng bộ)

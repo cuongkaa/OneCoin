@@ -28,7 +28,11 @@ class TransactionModel {
   DateTime? _parsedDateCache;
   bool _dateParsed = false;
   String? note;
+  /// Chỉ giữ để tương thích: các bản cũ lưu ngược nghĩa. Dùng [excludeFromReport].
   bool? addToReport;
+
+  /// Không tính vào các con số báo cáo; số dư ví và ngân sách vẫn tính.
+  bool excludeFromReport;
   String? notifyDate;
   int walletId;
   int groupId;
@@ -46,6 +50,7 @@ class TransactionModel {
     String? date,
     this.note,
     this.addToReport = true,
+    this.excludeFromReport = false,
     this.notifyDate,
     required this.walletId,
     required this.groupId,
@@ -82,6 +87,7 @@ class TransactionModel {
       'date': _date,
       'note': note,
       'addToReport': (addToReport ?? true) ? 1 : 0,
+      'excludeFromReport': excludeFromReport ? 1 : 0,
       'notifyDate': notifyDate,
       'walletId': walletId,
       'groupId': groupId,
@@ -100,6 +106,7 @@ class TransactionModel {
       date: map['date'],
       note: map['note'],
       addToReport: map['addToReport'] == 1,
+      excludeFromReport: map['excludeFromReport'] == 1,
       notifyDate: map['notifyDate'],
       walletId: map['walletId'] ?? 0,
       groupId: map['groupId'] ?? 0,

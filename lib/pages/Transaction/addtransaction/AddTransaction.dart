@@ -57,7 +57,7 @@ class _AddTransactionState extends State<AddTransaction> {
   // Initialize to a dummy wallet initially, will be overridden in initState
   late WalletModel _selectedWallet;
   bool _isShowFull = false;
-  bool _isAddToReport = false;
+  bool _excludeFromReport = false;
   bool _isEdit = false;
   bool _isSubmitEdit = false;
   final bool _loading = false;
@@ -275,7 +275,7 @@ class _AddTransactionState extends State<AddTransaction> {
       if (_isNotification) {
         _notificationDateTime = DateTime.parse(widget.transactionModel!.notifyDate!);
       }
-      _isAddToReport = widget.transactionModel!.addToReport!;
+      _excludeFromReport = widget.transactionModel!.excludeFromReport;
     } else {
       amountField.text = '0';
       _selectedGroup = GroupModel(0, 0, name: null, icon: null, type: "expense");
@@ -344,7 +344,7 @@ class _AddTransactionState extends State<AddTransaction> {
         _isSubmitEdit = true;
         return;
       }
-      if (_isAddToReport != widget.transactionModel!.addToReport) {
+      if (_excludeFromReport != widget.transactionModel!.excludeFromReport) {
         _isSubmitEdit = true;
         return;
       }
@@ -378,7 +378,7 @@ class _AddTransactionState extends State<AddTransaction> {
         type: _selectedGroup.type ?? "expense",
         date: _dateTime.toString(),
         note: _noteValue,
-        addToReport: _isAddToReport,
+        excludeFromReport: _excludeFromReport,
         notifyDate: _isNotification ? _notificationDateTime.toString() : null,
         // Nếu chưa có nguồn gốc → người dùng tự chọn tay
         categorySource: _categorySource ?? CategorySource.userManual,
@@ -409,7 +409,7 @@ class _AddTransactionState extends State<AddTransaction> {
         type: _selectedGroup.type ?? "expense",
         date: _dateTime.toString(),
         note: _noteValue,
-        addToReport: _isAddToReport,
+        excludeFromReport: _excludeFromReport,
         notifyDate: _isNotification ? _notificationDateTime.toString() : null,
         // Khi edit: giữ nguyên categorySource gốc, hoặc đặt userManual nếu danh mục đã thay đổi
         categorySource: _categorySource ?? widget.transactionModel!.categorySource ?? CategorySource.userManual,
@@ -998,8 +998,11 @@ class _AddTransactionState extends State<AddTransaction> {
                                     child: Text(s.get('exclude_from_report') ?? "Không tính vào báo cáo", style: TextStyle(fontSize: 16, color: textColor)),
                                   ),
                                   showSwitch(
-                                    value: _isAddToReport,
-                                    onChanged: (value) => setState(() => _isAddToReport = value),
+                                    value: _excludeFromReport,
+                                    onChanged: (value) => setState(() {
+                                      _excludeFromReport = value;
+                                      _checkSubmitEdit();
+                                    }),
                                   ),
                                 ],
                               ),

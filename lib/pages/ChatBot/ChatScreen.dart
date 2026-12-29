@@ -922,7 +922,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         type: 'expense',
                         date: DateTime.now().toIso8601String(),
                         note: kw,
-                        addToReport: false,
+                        excludeFromReport: true,
                         walletId: wallets.isNotEmpty ? wallets.first.id : 1,
                         groupId: selectedGroupId,
                         categorySource: CategorySource.userManual,

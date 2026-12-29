@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import '../utils/database_helper.dart';
 import '../services/session_events.dart';
 import '../utils/id_generator.dart';
+import '../utils/MyDateUtils.dart';
 import '../services/sync_queue.dart';
 import 'GroupModel.dart';
 import 'TransactionModel.dart';
@@ -105,7 +106,53 @@ class BudgetModelProxy extends ChangeNotifier with SessionBound {
   Future<void> init() async {
     _isLoading = true;
     notifyListeners();
+    await rollOver();
     await fetchAll();
+  }
+
+  /// Ngân sách "lặp lại theo kỳ" đã hết hạn: tạo bản cho kỳ hiện tại, bản cũ giữ
+  /// lại làm lịch sử.
+  Future<void> rollOver([DateTime? today]) async {
+    final now = today ?? DateTime.now();
+    final db = await DatabaseHelper.instance.database;
+    final rows = await db.query('budgets',
+        where: 'isRepeat = 1 AND (isDeleted = 0 OR isDeleted IS NULL)');
+    final writes = <LocalWrite>[];
+    for (final row in rows) {
+      final old = BudgetModel.fromMap(row);
+      final end = DateTime.tryParse(old.toDate ?? '');
+      if (end == null || !MyDateUtils.dateOnly(now).isAfter(end)) continue;
+      final period = switch (old.budgetType) {
+        'week' => MyDateUtils.getFromToWeek(now),
+        'quarter' => MyDateUtils.getFromToQuarter(now),
+        'year' => MyDateUtils.getFromToYear(now),
+        _ => MyDateUtils.getFromToMonth(now),
+      };
+      final id = _nextPeriodId(old.id, period.first);
+      final exists =
+          await db.query('budgets', where: 'id = ?', whereArgs: [id]);
+      if (exists.isEmpty) {
+        writes.add(LocalWrite.create(
+            'budgets',
+            BudgetModel.fromMap({
+              ...row,
+              'id': id,
+              'fromDate': period.first.toString(),
+              'toDate': period.last.toString(),
+            }).toMap()));
+      }
+      writes.add(LocalWrite.update('budgets', (old..isRepeat = false).toMap()));
+    }
+    if (writes.isNotEmpty) await SyncQueue.instance.commit(writes);
+  }
+
+  /// Hai máy cùng tài khoản phải ra cùng một id, nếu không sẽ có hai ngân sách.
+  static int _nextPeriodId(int oldId, DateTime from) {
+    var hash = 0x811c9dc5;
+    for (final unit in '$oldId|${from.year}-${from.month}-${from.day}'.codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xFFFFFFFF;
+    }
+    return 0x40000000 | (hash & 0x3FFFFFFF);
   }
 
   Future<void> fetchAll() async {

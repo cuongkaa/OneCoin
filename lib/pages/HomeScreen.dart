@@ -298,6 +298,7 @@ class _HomeScreenState extends State<HomeScreen>
       final ms = t.dateEpochMs;
       if (ms >= startMs && ms <= endMs) {
         periodTxList.add(t);
+        if (t.excludeFromReport) continue;
         final amt = t.amount ?? 0.0;
         if (t.type == 'income') {
           periodIncome += amt;

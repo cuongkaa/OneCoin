@@ -165,14 +165,17 @@ class _HomeReportWidgetState extends State<HomeReportWidget> {
         isDark ? AppPalette.textSecondaryDark : AppPalette.textSecondaryLight;
 
     final groupsLen = context.watch<GroupModelProxy>().getAll().length;
-    transactions = context.watch<TransactionModelProxy>().getAll();
+    transactions = context
+        .watch<TransactionModelProxy>()
+        .getAll()
+        .where((t) => !t.excludeFromReport)
+        .toList();
     final lang = s.languageCode;
     final curr = CurrencyProvider.currentCurrency;
 
     final nextRevision = Object.hash(
-      transactions.length,
-      transactions.isEmpty ? '' : transactions.first.id,
-      transactions.isEmpty ? 0.0 : transactions.first.amount,
+      Object.hashAll(transactions.map(
+          (t) => Object.hash(t.id, t.amount, t.date, t.type, t.groupId))),
       groupsLen,
       chartType,
       curr,

@@ -64,7 +64,7 @@ router.get('/download', async (req, res) => {
         params
       ),
       pool.query(
-        `SELECT id, title, amount, unit, type, date, note, "addToReport", "notifyDate", "walletId", "groupId", "categorySource", "isDeleted", "updatedAt" FROM transactions_table WHERE "userId" = $1${extraFilter}`,
+        `SELECT id, title, amount, unit, type, date, note, "addToReport", "notifyDate", "walletId", "groupId", "categorySource", "excludeFromReport", "isDeleted", "updatedAt" FROM transactions_table WHERE "userId" = $1${extraFilter}`,
         params
       ),
       pool.query(

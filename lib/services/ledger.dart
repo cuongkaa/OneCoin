@@ -1,6 +1,8 @@
 import 'package:onemorecoin/model/TransactionModel.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
 import 'package:onemorecoin/services/sync_queue.dart';
+import 'package:onemorecoin/utils/Utils.dart';
+import 'package:onemorecoin/utils/notification_helper.dart';
 
 /// Nơi duy nhất ghi giao dịch kèm số dư ví.
 ///
@@ -63,6 +65,28 @@ class Ledger {
       saved: [...add, ...update],
       removedIds: {for (final t in removed) t.id},
     );
+    await _syncReminders(stored.values, [...add, ...update]);
+  }
+
+  /// Đặt lại hoặc huỷ thông báo nhắc của các giao dịch vừa ghi.
+  static Future<void> _syncReminders(
+      Iterable<TransactionModel> before, List<TransactionModel> after) async {
+    for (final t in before.where((t) => t.notifyDate != null)) {
+      await NotificationHelper.instance.cancelNotification(t.id.hashCode);
+    }
+    for (final t in after) {
+      final at = DateTime.tryParse(t.notifyDate ?? '');
+      if (at == null || !at.isAfter(DateTime.now())) continue;
+      await NotificationHelper.instance.scheduleReminderNotification(
+        id: t.id.hashCode,
+        title: 'Nhắc giao dịch: ${t.title ?? ''}',
+        body: [
+          Utils.currencyFormat(t.amount ?? 0),
+          if ((t.note ?? '').isNotEmpty) t.note!,
+        ].join(' · '),
+        scheduledDate: at,
+      );
+    }
   }
 
   /// Chuyển tiền giữa hai ví.
