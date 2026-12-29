@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const { pool } = require('../config/database');
+const { sendError } = require('../lib/http');
 
 /**
  * Admin Authorization Middleware
@@ -14,8 +15,14 @@ async function adminAuth(req, res, next) {
 
   const token = authHeader.split(' ')[1];
 
+  let decoded;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    decoded = jwt.verify(token, process.env.JWT_SECRET);
+  } catch (err) {
+    return res.status(401).json({ error: 'Token không hợp lệ hoặc đã hết hạn' });
+  }
+
+  try {
     req.userId = decoded.userId;
     req.username = decoded.username;
 
@@ -41,7 +48,7 @@ async function adminAuth(req, res, next) {
 
     next();
   } catch (err) {
-    return res.status(401).json({ error: 'Token không hợp lệ hoặc đã hết hạn' });
+    return sendError(res, err, 'Admin auth check');
   }
 }
 

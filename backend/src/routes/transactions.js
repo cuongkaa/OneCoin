@@ -1,6 +1,8 @@
 const express = require('express');
 const { pool } = require('../config/database');
 const authMiddleware = require('../middleware/auth');
+const { HttpError, write, sendError } = require('../lib/http');
+const { upsertMany, upsertRecord, updateRecord } = require('../lib/records');
 
 const router = express.Router();
 router.use(authMiddleware);
@@ -41,8 +43,7 @@ router.get('/', async (req, res) => {
     const result = await pool.query(query, params);
     res.json(result.rows);
   } catch (err) {
-    console.error('Get transactions error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Get transactions');
   }
 });
 
@@ -58,169 +59,34 @@ router.get('/:id', async (req, res) => {
     }
     res.json(result.rows[0]);
   } catch (err) {
-    console.error('Get transaction error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
+    sendError(res, err, 'Get transaction');
   }
 });
 
 // POST /transactions
-router.post('/', async (req, res) => {
-  try {
-    if (req.checkIdempotency && await req.checkIdempotency()) {
-      return res.status(409).json({ message: 'Request đã được xử lý' });
-    }
-
-    const { id, title, amount, unit, type, date, note, addToReport, notifyDate, walletId, groupId, categorySource } = req.body || {};
-    if (!id) {
-      return res.status(400).json({ error: 'Thiếu mã giao dịch (id)' });
-    }
-
-    const result = await pool.query(
-      `INSERT INTO transactions_table (id, title, amount, unit, type, date, note, "addToReport", "notifyDate", "walletId", "groupId", "categorySource", "userId", "updatedAt")
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
-       ON CONFLICT (id) DO UPDATE SET
-         title = EXCLUDED.title,
-         amount = EXCLUDED.amount,
-         unit = EXCLUDED.unit,
-         type = EXCLUDED.type,
-         date = EXCLUDED.date,
-         note = EXCLUDED.note,
-         "addToReport" = EXCLUDED."addToReport",
-         "notifyDate" = EXCLUDED."notifyDate",
-         "walletId" = EXCLUDED."walletId",
-         "groupId" = EXCLUDED."groupId",
-         "categorySource" = COALESCE(EXCLUDED."categorySource", transactions_table."categorySource"),
-         "updatedAt" = NOW()
-       WHERE transactions_table."userId" = EXCLUDED."userId"
-       RETURNING id`,
-      [id, title, amount ?? 0, unit || 'VND', type || 'expense', date, note, addToReport !== undefined ? Boolean(addToReport) : true, notifyDate, walletId, groupId, categorySource || null, req.userId]
-    );
-
-    if (result.rows.length === 0) {
-      return res.status(403).json({ error: 'Không có quyền truy cập giao dịch này' });
-    }
-
-    if (req.markProcessed) await req.markProcessed();
-    res.status(201).json({ message: 'Thêm giao dịch thành công', id });
-  } catch (err) {
-    console.error('Create transaction error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
-  }
-});
+router.post('/', (req, res) => write(req, res, 'Create transaction', async (client) => {
+  const result = await upsertRecord(client, 'transactions', req.userId, req.body);
+  return { status: 201, body: { message: 'Đã lưu giao dịch', ...result } };
+}));
 
 // PUT /transactions/:id
-router.put('/:id', async (req, res) => {
-  try {
-    if (req.checkIdempotency && await req.checkIdempotency()) {
-      return res.status(409).json({ message: 'Request đã được xử lý' });
-    }
-
-    const { title, amount, unit, type, date, note, addToReport, notifyDate, walletId, groupId, categorySource, isDeleted } = req.body || {};
-    const boolAddToReport = addToReport === undefined ? null : Boolean(addToReport);
-    const boolIsDeleted = isDeleted === undefined ? null : Boolean(isDeleted);
-
-    await pool.query(
-      `UPDATE transactions_table SET
-        title = COALESCE($1, title),
-        amount = COALESCE($2, amount),
-        unit = COALESCE($3, unit),
-        type = COALESCE($4, type),
-        date = COALESCE($5, date),
-        note = COALESCE($6, note),
-        "addToReport" = COALESCE($7, "addToReport"),
-        "notifyDate" = COALESCE($8, "notifyDate"),
-        "walletId" = COALESCE($9, "walletId"),
-        "groupId" = COALESCE($10, "groupId"),
-        "categorySource" = COALESCE($11, "categorySource"),
-        "isDeleted" = COALESCE($12, "isDeleted"),
-        "updatedAt" = NOW()
-       WHERE id = $13 AND "userId" = $14`,
-      [title, amount, unit, type, date, note, boolAddToReport, notifyDate, walletId, groupId, categorySource, boolIsDeleted, req.params.id, req.userId]
-    );
-
-    if (req.markProcessed) await req.markProcessed();
-    res.json({ message: 'Cập nhật giao dịch thành công' });
-  } catch (err) {
-    console.error('Update transaction error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
-  }
-});
+router.put('/:id', (req, res) => write(req, res, 'Update transaction', async (client) => {
+  const result = await updateRecord(client, 'transactions', req.userId, req.params.id, req.body);
+  return { body: { message: 'Đã cập nhật giao dịch', ...result } };
+}));
 
 // DELETE /transactions/:id - Soft delete
-router.delete('/:id', async (req, res) => {
-  try {
-    await pool.query(
-      'UPDATE transactions_table SET "isDeleted" = true, "updatedAt" = NOW() WHERE id = $1 AND "userId" = $2',
-      [req.params.id, req.userId]
-    );
-    res.json({ message: 'Xóa giao dịch thành công' });
-  } catch (err) {
-    console.error('Delete transaction error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
-  }
-});
+router.delete('/:id', (req, res) => write(req, res, 'Delete transaction', async (client) => {
+  await updateRecord(client, 'transactions', req.userId, req.params.id, { isDeleted: true });
+  return { body: { message: 'Đã xoá giao dịch' } };
+}));
 
-// POST /transactions/sync - Bulk sync an toàn (có kiểm tra quyền sở hữu userId chống IDOR)
-router.post('/sync', async (req, res) => {
-  const client = await pool.connect();
-  try {
-    const { transactions } = req.body || {};
-    if (!Array.isArray(transactions)) {
-      return res.status(400).json({ error: 'Dữ liệu không hợp lệ' });
-    }
-
-    await client.query('BEGIN');
-    let synced = 0;
-    for (const t of transactions) {
-      if (!t || !t.id) continue;
-      const r = await client.query(
-        `INSERT INTO transactions_table (id, title, amount, unit, type, date, note, "addToReport", "notifyDate", "walletId", "groupId", "categorySource", "isDeleted", "userId", "updatedAt")
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW())
-         ON CONFLICT (id) DO UPDATE SET
-           title = EXCLUDED.title,
-           amount = EXCLUDED.amount,
-           unit = EXCLUDED.unit,
-           type = EXCLUDED.type,
-           date = EXCLUDED.date,
-           note = EXCLUDED.note,
-           "addToReport" = EXCLUDED."addToReport",
-           "notifyDate" = EXCLUDED."notifyDate",
-           "walletId" = EXCLUDED."walletId",
-           "groupId" = EXCLUDED."groupId",
-           "categorySource" = COALESCE(EXCLUDED."categorySource", transactions_table."categorySource"),
-           "isDeleted" = EXCLUDED."isDeleted",
-           "updatedAt" = NOW()
-         WHERE transactions_table."userId" = EXCLUDED."userId"
-         RETURNING id`,
-        [
-          t.id,
-          t.title,
-          t.amount ?? 0,
-          t.unit || 'VND',
-          t.type || 'expense',
-          t.date,
-          t.note,
-          t.addToReport !== undefined ? Boolean(t.addToReport) : true,
-          t.notifyDate,
-          t.walletId,
-          t.groupId,
-          t.categorySource || null,
-          Boolean(t.isDeleted),
-          req.userId,
-        ]
-      );
-      if (r.rows.length > 0) synced++;
-    }
-    await client.query('COMMIT');
-
-    res.json({ message: `Đồng bộ ${synced} giao dịch thành công` });
-  } catch (err) {
-    await client.query('ROLLBACK').catch(() => {});
-    console.error('Sync transactions error:', err.message);
-    res.status(500).json({ error: 'Lỗi hệ thống' });
-  } finally {
-    client.release();
-  }
-});
+// POST /transactions/sync - Gửi nhiều giao dịch trong một transaction
+router.post('/sync', (req, res) => write(req, res, 'Sync transactions', async (client) => {
+  const { transactions } = req.body || {};
+  if (!Array.isArray(transactions)) throw new HttpError(400, 'Dữ liệu không hợp lệ');
+  const synced = await upsertMany(client, 'transactions', req.userId, transactions);
+  return { body: { message: `Đồng bộ ${synced} giao dịch thành công` } };
+}));
 
 module.exports = router;

@@ -1,5 +1,6 @@
 const express = require('express');
 const { pool } = require('../config/database');
+const { wipeUserData } = require('../lib/userData');
 const adminAuth = require('../middleware/adminAuth');
 
 const router = express.Router();
@@ -385,16 +386,17 @@ router.post('/delete-requests/:id/approve', async (req, res) => {
 
     const userId = reqResult.rows[0].userId;
 
-    // Delete all user DATA (but keep the user account)
-    await pool.query('DELETE FROM loan_payments WHERE "userId" = $1', [userId]);
-    await pool.query('DELETE FROM loans WHERE "userId" = $1', [userId]);
-    await pool.query('DELETE FROM app_notifications WHERE "userId" = $1', [userId]);
-    await pool.query('DELETE FROM reminders WHERE "userId" = $1', [userId]);
-    await pool.query('DELETE FROM budgets WHERE "userId" = $1', [userId]);
-    await pool.query('DELETE FROM transactions_table WHERE "userId" = $1', [userId]);
-    await pool.query('DELETE FROM groups WHERE "userId" = $1', [userId]);
-    await pool.query('DELETE FROM wallets WHERE "userId" = $1', [userId]);
-    await pool.query('DELETE FROM processed_requests WHERE "userId" = $1', [userId]);
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await wipeUserData(client, userId);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
 
     // Mark request as approved
     await pool.query(

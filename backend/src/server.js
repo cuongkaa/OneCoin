@@ -5,7 +5,6 @@ const rateLimit = require('express-rate-limit');
 const winston = require('winston');
 const morgan = require('morgan');
 const requestIdMiddleware = require('./middleware/requestId');
-const idempotencyMiddleware = require('./middleware/idempotency');
 const { pool } = require('./config/database');
 const { initDatabase } = require('./scripts/initDb');
 
@@ -126,9 +125,6 @@ app.use(morgan(morganFormat, {
   },
 }));
 
-// Idempotency middleware (cho tất cả POST/PUT/DELETE routes)
-app.use(idempotencyMiddleware);
-
 // ========================
 // ROUTES
 // ========================
@@ -170,6 +166,9 @@ app.use((req, res) => {
 
 // Error handler
 app.use((err, req, res, next) => {
+  if (err.type === 'entity.parse.failed' || err.type === 'encoding.unsupported' || err.type === 'charset.unsupported') {
+    return res.status(400).json({ error: 'Dữ liệu gửi lên không phải JSON hợp lệ' });
+  }
   logger.error({
     message: err.message,
     stack: err.stack,
@@ -179,7 +178,7 @@ app.use((err, req, res, next) => {
     url: req.originalUrl,
   });
   if (err.type === 'entity.too.large') {
-    return res.status(413).json({ error: 'Dữ liệu gửi lên vượt quá giới hạn cho phép (2MB)' });
+    return res.status(413).json({ error: 'Dữ liệu gửi lên vượt quá giới hạn cho phép (6MB)' });
   }
   res.status(500).json({ error: 'Lỗi hệ thống', requestId: req.id });
 });
