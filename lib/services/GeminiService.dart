@@ -1,3 +1,4 @@
+import 'package:onemorecoin/utils/currency_provider.dart';
 import 'package:onemorecoin/utils/money_parser.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
@@ -113,7 +114,7 @@ class ChatParseBatchResult {
 }
 
 class GeminiService {
-  static const double usdToVndRate = 26294.0;
+  static const double usdToVndRate = CurrencyProvider.usdToVnd;
 
   /// Phân tích ĐA GIAO DỊCH trong cùng 1 câu chat (vd: "bữa tối 100k, mua sắm 400k")
   /// kết hợp giọng điệu 3 Tính cách Mochi AI và mô hình ML 3 tầng khi Offline.

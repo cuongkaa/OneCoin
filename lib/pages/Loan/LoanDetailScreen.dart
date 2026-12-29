@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
-import 'package:onemorecoin/utils/money_parser.dart';
+import 'package:onemorecoin/utils/currency_provider.dart';
+import 'package:onemorecoin/services/ledger.dart';
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/model/LoanModel.dart';
 import 'package:onemorecoin/model/WalletModel.dart';
 import 'package:onemorecoin/utils/Utils.dart';
@@ -36,6 +38,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
   Future<void> _loadPayments() async {
     final provider = context.read<LoanProvider>();
     final payments = await provider.getPayments(_loan.id);
+    if (!mounted) return;
     setState(() {
       _payments = payments;
       _loadingPayments = false;
@@ -66,6 +69,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
     final amountController = TextEditingController();
     final noteController = TextEditingController();
     DateTime paymentDate = DateTime.now();
+    var saving = false;
     final wallets = context.read<WalletModelProxy>().getAll();
     WalletModel? selectedWallet = wallets.isNotEmpty ? wallets.first : null;
     // If loan has a walletId, pre-select that wallet
@@ -91,13 +95,11 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
                     TextField(
                       controller: amountController,
                       keyboardType: TextInputType.number,
-                      inputFormatters: [
-                        MoneyInputFormatter(),
-                      ],
+                      inputFormatters: [amountFormatter()],
                       decoration: InputDecoration(
                         labelText: s.get('amount') ?? 'Số tiền',
                         hintText: s.get('enter_amount') ?? 'Nhập số tiền',
-                        suffixText: 'VND',
+                        suffixText: CurrencyProvider.currentCurrency,
                         helperText: '${s.get('loan_remaining') ?? 'Còn lại'}: ${Utils.currencyFormat(_loan.remainingAmount)}',
                       ),
                     ),
@@ -167,18 +169,28 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
                 ),
                 ElevatedButton(
                   onPressed: () async {
-                    final amount = parseMoney(amountController.text) ?? 0;
+                    final remaining = _loan.remainingAmount;
+                    final amount = amountFromInput(amountController.text,
+                        original: remaining);
                     if (amount <= 0) {
                       ScaffoldMessenger.of(context).showSnackBar(
                         SnackBar(content: Text(s.get('amount_greater_than_0') ?? 'Số tiền phải lớn hơn 0')),
                       );
                       return;
                     }
+                    if (amount > remaining) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text('Số tiền vượt quá phần còn lại (${Utils.currencyFormat(remaining)})')),
+                      );
+                      return;
+                    }
+                    if (saving) return;
+                    saving = true;
 
                     // Capture before async gap
                     final loanProvider = context.read<LoanProvider>();
                     final walletProxy = context.read<WalletModelProxy>();
-                    final transactionProxy = context.read<TransactionModelProxy>();
+                    final ledger = Ledger(context.read<TransactionModelProxy>(), walletProxy);
                     final notificationProxy = context.read<AppNotificationProvider>();
                     final groupProxy = context.read<GroupModelProxy>();
                     final nav = Navigator.of(dialogContext);
@@ -191,8 +203,6 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
                       note: noteController.text.trim(),
                       walletId: selectedWallet?.id,
                     );
-
-                    await loanProvider.addPayment(payment);
 
                     final groups = groupProxy.getAll();
                     final targetType = _loan.type == 'borrow' ? 'expense' : 'income';
@@ -215,7 +225,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
                     }
 
                     final transaction = TransactionModel(
-                      const Uuid().v4(),
+                      LoanProvider.paymentTransactionId(payment.id),
                       walletId: selectedWallet?.id ?? 0,
                       groupId: defaultGroupId,
                       title: _loan.type == 'borrow' ? (s.get('loan_repayment') ?? 'Trả nợ') : (s.get('loan_collection') ?? 'Thu nợ'),
@@ -226,7 +236,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
                       note: noteController.text.trim().isNotEmpty ? noteController.text.trim() : '${_loan.type == 'borrow' ? 'Trả nợ cho' : 'Thu nợ từ'} ${_loan.personName ?? ''}',
                       addToReport: true,
                     );
-                    await transactionProxy.add(transaction);
+                    await loanProvider.pay(payment, transaction, ledger);
 
                     String notifTitle = _loan.type == 'borrow' ? 'Đã trả nợ' : 'Đã thu nợ';
                     String notifBody = _loan.type == 'borrow'
@@ -249,20 +259,6 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
                       body: notifBody,
                     );
 
-                    // Update wallet balance
-                    if (selectedWallet != null) {
-                      final wallet = walletProxy.getById(selectedWallet!.id);
-                      double newBalance;
-                      if (_loan.type == 'borrow') {
-                        // Trả nợ đi vay: tiền đi ra → trừ ví
-                        newBalance = (wallet.balance ?? 0) - amount;
-                      } else {
-                        // Nhận trả cho vay: tiền vào → cộng ví
-                        newBalance = (wallet.balance ?? 0) + amount;
-                      }
-                      await walletProxy.updateBalance(wallet, newBalance);
-                    }
-
                     nav.pop();
                     _refreshLoan();
                   },
@@ -276,13 +272,31 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
     );
   }
 
+  Ledger get _ledger => Ledger(
+      context.read<TransactionModelProxy>(), context.read<WalletModelProxy>());
+
   void _showDeleteConfirmation() {
     final s = S.of(context);
+    var withTransactions = true;
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(s.get('confirm_delete') ?? 'Xác nhận xóa'),
-        content: Text(s.get('confirm_delete_loan') ?? 'Bạn có chắc muốn xóa khoản vay này?'),
+        content: StatefulBuilder(
+          builder: (context, setDialogState) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(s.get('confirm_delete_loan') ?? 'Bạn có chắc muốn xóa khoản vay này?'),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: withTransactions,
+                onChanged: (v) => setDialogState(() => withTransactions = v ?? true),
+                title: const Text('Xoá cả giao dịch đã ghi và hoàn lại số dư ví'),
+              ),
+            ],
+          ),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -291,9 +305,11 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
             onPressed: () async {
-              await context.read<LoanProvider>().delete(_loan.id);
-              Navigator.pop(context); // close dialog
-              Navigator.pop(context); // close detail screen
+              final nav = Navigator.of(context);
+              await context.read<LoanProvider>().remove(_loan.id, _ledger,
+                  withTransactions: withTransactions);
+              nav.pop(); // close dialog
+              nav.pop(); // close detail screen
             },
             child: Text(s.get('delete') ?? 'Xóa', style: const TextStyle(color: Colors.white)),
           ),
@@ -566,7 +582,7 @@ class _LoanDetailScreenState extends State<LoanDetailScreen> {
                     );
                   },
                   onDismissed: (direction) async {
-                    await context.read<LoanProvider>().deletePayment(payment);
+                    await context.read<LoanProvider>().undoPayment(payment, _ledger);
                     _refreshLoan();
                   },
                   child: ListTile(

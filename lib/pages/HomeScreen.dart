@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import 'package:onemorecoin/utils/money_parser.dart';
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/model/AppNotificationModel.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
 import 'package:onemorecoin/model/StorageStage.dart';
@@ -134,7 +134,7 @@ class _HomeScreenState extends State<HomeScreen>
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final balCtrl = TextEditingController(
       text: existing != null
-          ? (existing.balance ?? 0).toStringAsFixed(0)
+          ? amountToInput(existing.balance ?? 0)
           : '',
     );
 
@@ -213,8 +213,8 @@ class _HomeScreenState extends State<HomeScreen>
                       onPressed: () async {
                         final name = nameCtrl.text.trim();
                         if (name.isEmpty) return;
-                        final bal = parseMoney(balCtrl.text) ??
-                            0.0;
+                        final bal = amountFromInput(balCtrl.text,
+                            original: existing?.balance);
                         final walletProxy = context.read<WalletModelProxy>();
                         final txProxy = context.read<TransactionModelProxy>();
 

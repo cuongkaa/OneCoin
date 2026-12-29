@@ -1,3 +1,4 @@
+import 'package:onemorecoin/utils/currency_provider.dart';
 import 'dart:convert';
 
 enum QrInvoiceFormat {
@@ -95,7 +96,7 @@ class QrInvoiceResult {
 /// 2. Chuẩn QR Hóa đơn điện tử Tổng cục Thuế GDT (`MST|KyHieu|SoHD|Ngay|TongTien|DonViBan`) & Key-Value
 /// 3. Chuẩn QR JSON E-Invoice (VNPT / Viettel SInvoice / MISA meInvoice) & Payment URI
 class QrInvoiceParserService {
-  static const double usdToVndRate = 26294.0;
+  static const double usdToVndRate = CurrencyProvider.usdToVnd;
 
   static const Map<String, String> vietnamBankBins = {
     '970436': 'Vietcombank',

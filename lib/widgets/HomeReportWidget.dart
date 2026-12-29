@@ -98,8 +98,8 @@ class _HomeReportWidgetState extends State<HomeReportWidget> {
       if (CurrencyProvider.currentCurrency == 'USD') {
         result.add(ChartData(
           Utils.translateTabName(context, tab.name),
-          expense / 26294.0,
-          income / 26294.0,
+          expense / CurrencyProvider.usdToVnd,
+          income / CurrencyProvider.usdToVnd,
           expense,
           income,
         ));

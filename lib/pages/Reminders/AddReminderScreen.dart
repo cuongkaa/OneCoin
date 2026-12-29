@@ -1,3 +1,4 @@
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -37,8 +38,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
       _titleController.text = widget.reminder!.title;
 
       // Format initial amount
-      final formatter = NumberFormat('#,###');
-      _amountController.text = formatter.format(widget.reminder!.amount);
+      _amountController.text = amountToInput(widget.reminder!.amount);
 
       _noteController.text = widget.reminder!.note;
       if (_types.contains(widget.reminder!.type)) {
@@ -68,7 +68,8 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
 
   void _saveReminder() async {
     if (_formKey.currentState!.validate()) {
-      final amount = parseMoney(_amountController.text) ?? 0.0;
+      final amount = amountFromInput(_amountController.text,
+          original: widget.reminder?.amount);
       final isNew = widget.reminder == null;
       final id = isNew ? const Uuid().v4() : widget.reminder!.id;
 
@@ -287,7 +288,7 @@ class _AddReminderScreenState extends State<AddReminderScreen> {
               TextFormField(
                 controller: _amountController,
                 keyboardType: TextInputType.number,
-                inputFormatters: [MoneyInputFormatter()],
+                inputFormatters: [amountFormatter()],
                 decoration: _buildInputDecoration(
                   label: s.get('expected_amount') ?? 'Số tiền dự kiến',
                   isDark: isDark,

@@ -85,8 +85,7 @@ class FinancialForecastService {
           from.day == 1 &&
           to.day == end &&
           b['budget'] is num &&
-          (b['budget'] as num) > 0 &&
-          (b['unit'] == null || b['unit'] == 'VND');
+          (b['budget'] as num) > 0;
     }).toList()
       ..sort((a, b) =>
           (b['fromDate'] as String).compareTo(a['fromDate'] as String));

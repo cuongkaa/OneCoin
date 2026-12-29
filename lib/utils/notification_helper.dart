@@ -55,8 +55,7 @@ class NotificationHelper {
     required String body,
     required DateTime scheduledDate,
   }) async {
-    if (kIsWeb) return;
-    await flutterLocalNotificationsPlugin.zonedSchedule(
+    await _guard(() => flutterLocalNotificationsPlugin.zonedSchedule(
       id: safeId(id),
       title: title,
       body: body,
@@ -73,21 +72,25 @@ class NotificationHelper {
         iOS: DarwinNotificationDetails(),
       ),
       androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-    );
+    ));
   }
 
   Future<void> cancelAll() async {
-    if (kIsWeb) return;
-    try {
-      await flutterLocalNotificationsPlugin.cancelAll();
-    } catch (e) {
-      debugPrint('Không huỷ được thông báo đã đặt: $e');
-    }
+    await _guard(flutterLocalNotificationsPlugin.cancelAll);
   }
 
-  Future<void> cancelNotification(int id) async {
+  Future<void> cancelNotification(int id) =>
+      _guard(() => flutterLocalNotificationsPlugin.cancel(id: safeId(id)));
+
+  /// Thông báo chỉ là phần phụ: thiếu quyền hay plugin lỗi không được chặn việc
+  /// lưu dữ liệu.
+  Future<void> _guard(Future<void> Function() action) async {
     if (kIsWeb) return;
-    await flutterLocalNotificationsPlugin.cancel(id: safeId(id));
+    try {
+      await action();
+    } catch (e) {
+      debugPrint('Thông báo không thực hiện được: $e');
+    }
   }
 
   Future<void> showInstantNotification({
@@ -95,8 +98,7 @@ class NotificationHelper {
     required String title,
     required String body,
   }) async {
-    if (kIsWeb) return;
-    await flutterLocalNotificationsPlugin.show(
+    await _guard(() => flutterLocalNotificationsPlugin.show(
       id: safeId(id),
       title: title,
       body: body,
@@ -111,6 +113,6 @@ class NotificationHelper {
         ),
         iOS: DarwinNotificationDetails(),
       ),
-    );
+    ));
   }
 }

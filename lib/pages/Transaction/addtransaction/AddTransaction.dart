@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:loader_overlay/loader_overlay.dart';
 import 'package:modal_bottom_sheet/modal_bottom_sheet.dart';
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/services/ledger.dart';
 import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:onemorecoin/model/GroupModel.dart';
@@ -49,6 +50,9 @@ class _AddTransactionState extends State<AddTransaction> {
   DateTime _notificationDateTime = DateTime.now();
   /// Chặn bấm Lưu hai lần tạo hai giao dịch.
   bool _saving = false;
+
+  /// Số tiền (VND) app tự điền vào ô nhập.
+  double? _prefilled;
   bool _isNotification = false;
   // Initialize to a dummy wallet initially, will be overridden in initState
   late WalletModel _selectedWallet;
@@ -70,11 +74,7 @@ class _AddTransactionState extends State<AddTransaction> {
       final amount = (result['amount'] as num).toDouble();
       _currency = 'VND';
       _amount = amount;
-      amountField.text = Utils.currencyFormat(
-        amount,
-        withoutUnit: true,
-        rawFormat: true,
-      );
+      amountField.text = amountToInput(amount, currency: _currency);
     }
     if (result['merchantName'] is String &&
         (result['merchantName'] as String).isNotEmpty) {
@@ -168,7 +168,8 @@ class _AddTransactionState extends State<AddTransaction> {
     if (result != null) {
       if (_amount == 0 && result['amount'] != null) {
         _amount = result['amount'];
-        amountField.text = Utils.currencyFormat(_amount, withoutUnit: true);
+        _prefilled = _amount;
+        amountField.text = amountToInput(_amount, currency: _currency);
       }
       if (_selectedGroup.id == 0 && result['groupModel'] != null) {
         _selectedGroup = result['groupModel'];
@@ -223,9 +224,6 @@ class _AddTransactionState extends State<AddTransaction> {
     if (result != null) {
       setState(() {
         _selectedWallet = result['wallet'];
-        _currency = CurrencyProvider.currentCurrency;
-        double parsedAmount = amountField.text.isEmpty ? 0 : Utils.unCurrencyFormat(amountField.text);
-        _amount = _currency == 'USD' ? parsedAmount * 26294.0 : parsedAmount;
       });
     }
   }
@@ -265,13 +263,14 @@ class _AddTransactionState extends State<AddTransaction> {
     if (widget.transactionModel != null) {
       _isEdit = true;
       _isShowFull = true;
-      amountField.text = Utils.currencyFormat(widget.transactionModel!.amount!, withoutUnit: true);
+      _currency = CurrencyProvider.currentCurrency;
       _amount = widget.transactionModel!.amount!;
+      _prefilled = _amount;
+      amountField.text = amountToInput(_amount, currency: _currency);
       _noteValue = widget.transactionModel!.note ?? "";
       _selectedGroup = widget.transactionModel!.group!;
       _dateTime = DateTime.parse(widget.transactionModel!.date!);
       _selectedWallet = context.read<WalletModelProxy>().getById(widget.transactionModel!.walletId);
-      _currency = CurrencyProvider.currentCurrency;
       _isNotification = widget.transactionModel!.notifyDate != null;
       if (_isNotification) {
         _notificationDateTime = DateTime.parse(widget.transactionModel!.notifyDate!);
@@ -291,8 +290,8 @@ class _AddTransactionState extends State<AddTransaction> {
       }
     }
     amountField.addListener(() {
-      final double parsedAmount = amountField.text.isEmpty ? 0 : Utils.unCurrencyFormat(amountField.text);
-      _amount = _currency == 'USD' ? parsedAmount * 26294.0 : parsedAmount;
+      _amount = amountFromInput(amountField.text,
+          currency: _currency, original: _prefilled);
       final bool nextClean = amountField.text.isNotEmpty;
       final bool prevSubmit = _isSubmitEdit;
       if (_isEdit) {
@@ -375,7 +374,7 @@ class _AddTransactionState extends State<AddTransaction> {
         groupId: _selectedGroup.id,
         title: _selectedGroup.name ?? "title",
         amount: _amount,
-        unit: _currency,
+        unit: 'VND', // số tiền luôn lưu theo VND, _currency chỉ là đơn vị ô nhập
         type: _selectedGroup.type ?? "expense",
         date: _dateTime.toString(),
         note: _noteValue,
@@ -406,7 +405,7 @@ class _AddTransactionState extends State<AddTransaction> {
         groupId: _selectedGroup.id,
         title: _selectedGroup.name ?? widget.transactionModel!.title ?? "Giao dịch",
         amount: _amount,
-        unit: _currency,
+        unit: 'VND', // số tiền luôn lưu theo VND, _currency chỉ là đơn vị ô nhập
         type: _selectedGroup.type ?? "expense",
         date: _dateTime.toString(),
         note: _noteValue,
@@ -661,8 +660,7 @@ class _AddTransactionState extends State<AddTransaction> {
                                   if (result != null) {
                                     setState(() {
                                       _currency = result['currency'];
-                                      double parsedAmount = amountField.text.isEmpty ? 0 : Utils.unCurrencyFormat(amountField.text);
-                                      _amount = _currency == 'USD' ? parsedAmount * 26294.0 : parsedAmount;
+                                      _amount = amountFromInput(amountField.text, currency: _currency);
                                     });
                                   }
                                 },

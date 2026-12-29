@@ -1,6 +1,6 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:onemorecoin/utils/money_parser.dart';
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/pages/Onboarding/AiSetupWizardScreen.dart';
 import 'package:onemorecoin/pages/Onboarding/WelcomeCarouselScreen.dart';
 import 'package:onemorecoin/pages/Profile/ProfileSecurity.dart';
@@ -231,8 +231,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               TextField(
                                 controller: balCtrl,
                                 keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                    labelText: 'Số dư ban đầu'),
+                                inputFormatters: [amountFormatter()],
+                                decoration: InputDecoration(
+                                    labelText: 'Số dư ban đầu',
+                                    suffixText:
+                                        CurrencyProvider.currentCurrency),
                               ),
                             ],
                           ),
@@ -245,8 +248,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               onPressed: () async {
                                 final n = nameCtrl.text.trim();
                                 if (n.isNotEmpty) {
-                                  final b = parseMoney(balCtrl.text) ??
-                                      0;
+                                  final b = amountFromInput(balCtrl.text);
                                   await walletProxy.add(
                                     WalletModel(
                                       walletProxy.getId(),

@@ -1,5 +1,5 @@
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/services/ledger.dart';
-import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -139,8 +139,9 @@ class _AiSetupWizardScreenState extends State<AiSetupWizardScreen>
       final walletName = _walletNameController.text.trim().isEmpty
           ? 'Chi Tiêu Hàng Ngày'
           : _walletNameController.text.trim();
-      final initBalance = parseMoney(_walletBalanceController.text) ??
-          0.0;
+      final initBalance = amountFromInput(
+          _walletBalanceController.text,
+          currency: _selectedCurrency);
       final wallets = walletProxy.getAll();
       if (wallets.isNotEmpty &&
           (wallets.first.name == 'Ví chính' || wallets.length == 1)) {
@@ -237,7 +238,7 @@ class _AiSetupWizardScreenState extends State<AiSetupWizardScreen>
       final tx = TransactionModel(
         const Uuid().v4(),
         amount: extracted.amount,
-        unit: _selectedCurrency,
+        unit: 'VND',
         type: matchedGroup.type ?? 'expense',
         date: DateTime.now().toIso8601String(),
         note: extracted.note.isEmpty ? text : extracted.note,

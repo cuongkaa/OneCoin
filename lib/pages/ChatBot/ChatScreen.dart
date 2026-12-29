@@ -1,5 +1,5 @@
+import 'package:onemorecoin/utils/money_input.dart';
 import 'package:onemorecoin/services/ledger.dart';
-import 'package:onemorecoin/utils/money_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
@@ -479,7 +479,7 @@ class _ChatScreenState extends State<ChatScreen> {
           const Uuid().v4(),
           title: matchedGroup.name ?? 'Giao dịch',
           amount: item.amount,
-          unit: currentCurrency,
+          unit: 'VND',
           type: matchedGroup.type ?? 'expense',
           date: item.date.toIso8601String(),
           note: item.note,
@@ -615,6 +615,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   TextField(
                     controller: amountCtrl,
                     keyboardType: TextInputType.number,
+                    inputFormatters: [amountFormatter()],
                     decoration: InputDecoration(
                       labelText: 'Số tiền chuyển',
                       suffixText: CurrencyProvider.currentCurrency,
@@ -628,8 +629,7 @@ class _ChatScreenState extends State<ChatScreen> {
                   const SizedBox(height: 18),
                   ElevatedButton(
                     onPressed: () async {
-                      final amt = parseMoney(amountCtrl.text) ??
-                          0;
+                      final amt = amountFromInput(amountCtrl.text);
                       if (amt <= 0 || fromId == toId) return;
                       final src = walletProxy.getById(fromId);
                       final dst = walletProxy.getById(toId);
@@ -677,7 +677,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }) async {
     final titleCtrl = TextEditingController(text: initialTitle ?? '');
     final amountCtrl = TextEditingController(
-      text: initialAmount != null ? initialAmount.toStringAsFixed(0) : '',
+      text: initialAmount != null ? amountToInput(initialAmount) : '',
     );
 
     await showModalBottomSheet(
@@ -714,6 +714,7 @@ class _ChatScreenState extends State<ChatScreen> {
             TextField(
               controller: amountCtrl,
               keyboardType: TextInputType.number,
+              inputFormatters: [amountFormatter()],
               decoration: InputDecoration(
                 labelText: 'Số tiền dự kiến',
                 suffixText: CurrencyProvider.currentCurrency,
@@ -723,8 +724,8 @@ class _ChatScreenState extends State<ChatScreen> {
             ElevatedButton(
               onPressed: () async {
                 final title = titleCtrl.text.trim();
-                final amt = parseMoney(amountCtrl.text) ??
-                    0;
+                final amt = amountFromInput(amountCtrl.text,
+                    original: initialAmount);
                 if (title.isEmpty || amt <= 0) return;
 
                 final due = DateTime.now().add(const Duration(days: 30));
@@ -917,7 +918,7 @@ class _ChatScreenState extends State<ChatScreen> {
                         const Uuid().v4(),
                         title: 'AI Memory Rule',
                         amount: 0,
-                        unit: CurrencyProvider.currentCurrency,
+                        unit: 'VND',
                         type: 'expense',
                         date: DateTime.now().toIso8601String(),
                         note: kw,
