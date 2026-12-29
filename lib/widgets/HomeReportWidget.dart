@@ -62,27 +62,7 @@ class _HomeReportWidgetState extends State<HomeReportWidget> {
     for (final item in listTab) {
       item.transactions.clear();
     }
-    for (final tran in transactions) {
-      final dt = tran.parsedDate;
-      if (dt == null) continue;
-      for (final tab in listTab) {
-        if (tab.isAll) {
-          tab.transactions.add(tran);
-          break;
-        }
-        if (tab.isFuture) {
-          if (MyDateUtils.isAfter(dt, tab.from)) {
-            tab.transactions.add(tran);
-            break;
-          }
-        } else {
-          if (MyDateUtils.isBetween(dt, tab.from, tab.to)) {
-            tab.transactions.add(tran);
-            break;
-          }
-        }
-      }
-    }
+    TabTransaction.distribute(listTab, transactions);
 
     final result = <ChartData>[];
     for (final tab in listTab) {

@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import '../Objects/ShowType.dart';
 import '../Objects/TabTransaction.dart';
-import '../utils/MyDateUtils.dart';
 import '../utils/Utils.dart';
 import '../utils/database_helper.dart';
 import '../services/session_events.dart';
@@ -333,28 +332,8 @@ class TransactionModelProxy extends ChangeNotifier with SessionBound {
       ..clear()
       ..addAll(listTabNoTransaction);
 
-    final transactions = getTransactionByWalletId(_walletModel.id);
-    for (final tran in transactions) {
-      final dt = tran.parsedDate;
-      if (dt == null) continue;
-      for (final tab in listTab) {
-        if (tab.isAll) {
-          tab.transactions.add(tran);
-          break;
-        }
-        if (tab.isFuture) {
-          if (MyDateUtils.isAfter(dt, tab.from)) {
-            tab.transactions.add(tran);
-            break;
-          }
-        } else {
-          if (MyDateUtils.isBetween(dt, tab.from, tab.to)) {
-            tab.transactions.add(tran);
-            break;
-          }
-        }
-      }
-    }
+    TabTransaction.distribute(
+        listTab, getTransactionByWalletId(_walletModel.id));
     notifyListeners();
     return listTab;
   }
