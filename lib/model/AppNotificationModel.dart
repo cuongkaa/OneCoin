@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../utils/Utils.dart';
 
 class AppNotificationModel {
@@ -47,7 +48,7 @@ class AppNotificationModel {
   }
 }
 
-class AppNotificationProvider extends ChangeNotifier {
+class AppNotificationProvider extends ChangeNotifier with SessionBound {
   List<AppNotificationModel> _notifications = [];
   bool _isLoading = true;
   bool _isSyncing = false;
@@ -57,8 +58,18 @@ class AppNotificationProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
 
   AppNotificationProvider() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _notifications = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   Future<void> init() async {
     _isLoading = true;

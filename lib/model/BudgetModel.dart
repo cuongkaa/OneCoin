@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../services/sync_queue.dart';
 import 'GroupModel.dart';
 import 'TransactionModel.dart';
@@ -80,13 +81,23 @@ class BudgetModel {
   }
 }
 
-class BudgetModelProxy extends ChangeNotifier {
+class BudgetModelProxy extends ChangeNotifier with SessionBound {
   List<BudgetModel> _budgets = [];
   bool _isLoading = true;
 
   BudgetModelProxy() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _budgets = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
 

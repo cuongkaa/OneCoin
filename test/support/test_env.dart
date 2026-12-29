@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:onemorecoin/model/TransactionModel.dart';
 import 'package:onemorecoin/services/api_service.dart';
 import 'package:onemorecoin/services/api_config.dart';
+import 'package:onemorecoin/services/session_events.dart';
 import 'package:onemorecoin/utils/database_helper.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -19,6 +20,7 @@ class TestEnv {
     final dir = await Directory.systemTemp.createTemp('onecoin_test_');
     await databaseFactory.setDatabasesPath(dir.path);
     SharedPreferences.setMockInitialValues({});
+    SessionEvents.instance.reset();
     await ApiConfig.setServerConfig(
       customUrl: serverUrl ?? 'http://127.0.0.1:1',
       offlineOnly: false,

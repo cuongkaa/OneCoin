@@ -26,6 +26,9 @@ class ApiService {
   static const Duration _offlineCacheTtl = Duration(seconds: 20);
   static const Duration _requestTimeout = Duration(seconds: 8);
 
+  /// Đồng bộ toàn bộ dữ liệu nặng hơn nhiều và máy chủ có thể đang khởi động nguội.
+  static const Duration _bulkSyncTimeout = Duration(seconds: 60);
+
   static bool _isNetworkException(Object error) {
     if (error is TimeoutException ||
         error is http.ClientException ||
@@ -402,7 +405,8 @@ class ApiService {
     return result;
   }
 
-  Future<Map<String, dynamic>> get(String url) async {
+  Future<Map<String, dynamic>> get(String url,
+      {Duration timeout = _requestTimeout}) async {
     await ApiConfig.ensureLoaded();
     if (ApiConfig.isOfflineOnlyMode) {
       return {'success': false, 'networkError': true, 'error': 'Offline mode'};
@@ -410,11 +414,11 @@ class ApiService {
     try {
       var response = await _client
           .get(Uri.parse(url), headers: await _headers())
-          .timeout(_requestTimeout);
+          .timeout(timeout);
       if (response.statusCode == 401 && await _tryRefreshToken()) {
         response = await _client
             .get(Uri.parse(url), headers: await _headers())
-            .timeout(_requestTimeout);
+            .timeout(timeout);
       }
       _markReachable(response.statusCode < 500);
       return {
@@ -435,8 +439,8 @@ class ApiService {
     }
   }
 
-  Future<Map<String, dynamic>> post(
-      String url, Map<String, dynamic> body) async {
+  Future<Map<String, dynamic>> post(String url, Map<String, dynamic> body,
+      {Duration timeout = _requestTimeout}) async {
     await ApiConfig.ensureLoaded();
     if (ApiConfig.isOfflineOnlyMode) {
       return {'success': false, 'networkError': true, 'error': 'Offline mode'};
@@ -445,12 +449,12 @@ class ApiService {
       final encoded = jsonEncode(body);
       var response = await _client
           .post(Uri.parse(url), headers: await _headers(), body: encoded)
-          .timeout(_requestTimeout);
+          .timeout(timeout);
 
       if (response.statusCode == 401 && await _tryRefreshToken()) {
         response = await _client
             .post(Uri.parse(url), headers: await _headers(), body: encoded)
-            .timeout(_requestTimeout);
+            .timeout(timeout);
       }
       _markReachable(response.statusCode < 500);
       return {
@@ -542,7 +546,7 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> syncUpload(Map<String, dynamic> allData) =>
-      post(ApiConfig.syncUpload, allData);
+      post(ApiConfig.syncUpload, allData, timeout: _bulkSyncTimeout);
 
-  Future<Map<String, dynamic>> syncDownload() => get(ApiConfig.syncDownload);
+  Future<Map<String, dynamic>> syncDownload() => get(ApiConfig.syncDownload, timeout: _bulkSyncTimeout);
 }

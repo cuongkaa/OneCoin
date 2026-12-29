@@ -97,9 +97,11 @@ class _LoginScreenState extends State<LoginScreen> {
     _navigateAfterAuth(storageStage);
   }
 
-  void _skipLogin() {
+  Future<void> _skipLogin() async {
+    if (_isSubmitting) return;
     final storageStage = context.read<StorageStageProxy>();
-    storageStage.isLogin = true;
+    await storageStage.enterAsGuest();
+    if (!mounted) return;
     _navigateAfterAuth(storageStage);
   }
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../services/sync_queue.dart';
 
 class GroupModel {
@@ -46,13 +47,23 @@ class GroupModel {
   }
 }
 
-class GroupModelProxy extends ChangeNotifier {
+class GroupModelProxy extends ChangeNotifier with SessionBound {
   List<GroupModel> _groups = [];
   bool _isLoading = true;
 
   GroupModelProxy() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _groups = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
 

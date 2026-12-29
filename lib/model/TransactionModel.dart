@@ -6,6 +6,7 @@ import '../Objects/TabTransaction.dart';
 import '../utils/MyDateUtils.dart';
 import '../utils/Utils.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../services/sync_queue.dart';
 import 'GroupModel.dart';
 import 'WalletModel.dart';
@@ -109,7 +110,7 @@ class TransactionModel {
   }
 }
 
-class TransactionModelProxy extends ChangeNotifier {
+class TransactionModelProxy extends ChangeNotifier with SessionBound {
   List<TransactionModel> _transactions = [];
   Map<int, WalletModel> _walletMap = {};
   Map<int, GroupModel> _groupMap = {};
@@ -119,8 +120,22 @@ class TransactionModelProxy extends ChangeNotifier {
   bool _isLoading = true;
 
   TransactionModelProxy() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _transactions = [];
+    _walletMap = {};
+    _groupMap = {};
+    _walletModel = WalletModel(0, name: null, icon: null, currency: "VND");
+    generateListTabTransactionInTransactionPage(true, showType, _walletModel);
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
 

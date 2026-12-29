@@ -11,6 +11,7 @@ import '../services/api_service.dart';
 import '../services/api_config.dart';
 import '../services/sync_service.dart';
 import '../services/sync_queue.dart';
+import '../services/session_events.dart';
 
 class StorageStageProxy extends ChangeNotifier {
   static const int _kdfIterations = 10000;
@@ -260,8 +261,26 @@ class StorageStageProxy extends ChangeNotifier {
       );
     }
 
-    isLogin = true;
+    await _openSession();
     return null;
+  }
+
+  /// Vào app không cần tài khoản (chỉ lưu trên máy).
+  Future<void> enterAsGuest() => _openSession();
+
+  /// Nạp lại mọi Provider theo dữ liệu của người vừa đăng nhập, rồi mới mở app.
+  Future<void> _openSession() async {
+    await SessionEvents.instance.notifyOpened();
+    isLogin = true;
+  }
+
+  /// Huỷ một lần đăng nhập dở dang, không đụng tới dữ liệu trên máy.
+  Future<void> _abandonLogin() async {
+    await ApiService.instance.clearToken();
+    _currentUser = null;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove('user');
+    isLogin = false;
   }
 
   /// Đăng nhập: Gọi thẳng API, tự động fallback SQLite ngay cả khi mất mạng LẪN khi Server Cloud lỗi 5xx
@@ -281,6 +300,15 @@ class StorageStageProxy extends ChangeNotifier {
     if (!cloudDown) {
       _isOnline = true;
       if (result['success'] == true) {
+        // Phải có đủ dữ liệu cloud mới được vào app: nếu vào với DB rỗng, app sẽ
+        // tạo "Ví chính" 0đ rồi đồng bộ đè lên ví thật của người dùng.
+        final download = await SyncService.instance.downloadAllData();
+        if (download['success'] != true) {
+          await _abandonLogin();
+          return 'Đăng nhập đúng nhưng chưa tải được dữ liệu từ máy chủ. '
+              'Vui lòng kiểm tra mạng rồi thử lại.';
+        }
+
         final user = result['user'];
         await _saveUserLocally(
           id: user['id'].toString(),
@@ -309,8 +337,7 @@ class StorageStageProxy extends ChangeNotifier {
           );
         }
 
-        await SyncService.instance.downloadAllData();
-        isLogin = true;
+        await _openSession();
         return null;
       }
 
@@ -354,7 +381,7 @@ class StorageStageProxy extends ChangeNotifier {
               displayName: displayName,
             );
           }
-          isLogin = true;
+          await _openSession();
           return null;
         }
       }
@@ -405,7 +432,7 @@ class StorageStageProxy extends ChangeNotifier {
       displayName: displayName.toString(),
     );
 
-    isLogin = true;
+    await _openSession();
     return null;
   }
 
@@ -639,6 +666,7 @@ class StorageStageProxy extends ChangeNotifier {
     await prefs.remove('user');
 
     await DatabaseHelper.instance.clearUserData();
+    SessionEvents.instance.notifyClosed();
     notifyListeners();
   }
 

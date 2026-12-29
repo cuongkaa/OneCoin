@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../utils/notification_helper.dart';
 import '../services/sync_queue.dart';
 
@@ -135,13 +136,23 @@ class LoanPayment {
   }
 }
 
-class LoanProvider extends ChangeNotifier {
+class LoanProvider extends ChangeNotifier with SessionBound {
   List<LoanModel> _loans = [];
   bool _isLoading = true;
 
   LoanProvider() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _loans = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
   List<LoanModel> get loans => _loans;

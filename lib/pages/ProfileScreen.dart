@@ -623,9 +623,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  void _signOut(BuildContext context) {
-    context.read<StorageStageProxy>().logoutUser();
-    Navigator.of(context, rootNavigator: true).popAndPushNamed('/login');
+  Future<void> _signOut(BuildContext context) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    // Phải chờ xoá xong dữ liệu người này rồi mới cho người khác đăng nhập.
+    await context.read<StorageStageProxy>().logoutUser();
+    navigator.pushNamedAndRemoveUntil('/login', (_) => false);
   }
 
   @override

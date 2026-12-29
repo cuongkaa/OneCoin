@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../services/sync_queue.dart';
 
 class WalletModel {
@@ -48,13 +49,23 @@ class WalletModel {
   }
 }
 
-class WalletModelProxy extends ChangeNotifier {
+class WalletModelProxy extends ChangeNotifier with SessionBound {
   List<WalletModel> _wallets = [];
   bool _isLoading = true;
 
   WalletModelProxy() {
+    bindSession();
     init();
   }
+
+  @override
+  void clearSessionData() {
+    _wallets = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => init();
 
   bool get isLoading => _isLoading;
 

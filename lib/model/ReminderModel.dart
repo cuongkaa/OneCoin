@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../utils/database_helper.dart';
+import '../services/session_events.dart';
 import '../services/sync_queue.dart';
 import 'TransactionModel.dart';
 import 'WalletModel.dart';
@@ -57,14 +58,24 @@ class Reminder {
   }
 }
 
-class ReminderProvider extends ChangeNotifier {
+class ReminderProvider extends ChangeNotifier with SessionBound {
   List<Reminder> _reminders = [];
 
   List<Reminder> get reminders => _reminders;
 
   ReminderProvider() {
+    bindSession();
     _loadReminders();
   }
+
+  @override
+  void clearSessionData() {
+    _reminders = [];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> loadSessionData() => _loadReminders();
 
   Future<void> reload() => _loadReminders();
 
