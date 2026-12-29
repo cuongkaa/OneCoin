@@ -19,6 +19,11 @@ class SyncQueue {
   static const int _maxJitterMs = 500;
 
   bool _isProcessing = false;
+  bool _flushRequested = false;
+
+  /// Tạm ngưng đẩy tự động trong lúc đăng nhập: token đã là của tài khoản mới
+  /// nhưng hàng đợi có thể vẫn chứa thao tác của người trước.
+  bool paused = false;
   Timer? _debounceTimer;
   final _uuid = const Uuid();
 
@@ -130,7 +135,7 @@ class SyncQueue {
 
   /// Xử lý toàn bộ queue (FIFO, skip ngay lập tức nếu user đang dùng chế độ Offline/Guest chưa có JWT)
   Future<void> processQueue() async {
-    if (_isProcessing) return;
+    if (_isProcessing || paused) return;
     // Nếu chạy local chưa đăng nhập tài khoản đám mây → thoát ngay trong 0ms, không gửi request thừa!
     if (!await ApiService.instance.hasToken()) return;
 
@@ -154,7 +159,7 @@ class SyncQueue {
         return;
       }
 
-      while (true) {
+      while (!_flushRequested) {
         final db = await DatabaseHelper.instance.database;
 
         // Lấy item pending tiếp theo (FIFO)
@@ -214,13 +219,52 @@ class SyncQueue {
           // Exponential backoff + jitter
           final delay = _calculateDelay(newRetryCount);
           print('[SyncQueue] ⏳ Retry #$newRetryCount for item #$id in ${delay}ms');
-          await Future.delayed(Duration(milliseconds: delay));
+          for (var waited = 0; waited < delay && !_flushRequested; waited += 100) {
+            await Future.delayed(const Duration(milliseconds: 100));
+          }
         }
       }
     } catch (e) {
       print('[SyncQueue] ❌ Queue processing error: $e');
     } finally {
       _isProcessing = false;
+    }
+  }
+
+  /// Gửi ngay mọi thao tác còn tồn (kể cả mục từng thất bại), mỗi mục một lần
+  /// và không chờ giãn cách. Trả về số mục vẫn chưa lên được máy chủ.
+  Future<int> flushNow() async {
+    _debounceTimer?.cancel();
+    _flushRequested = true;
+    try {
+      for (var i = 0; i < 100 && _isProcessing; i++) {
+        await Future.delayed(const Duration(milliseconds: 100));
+      }
+      final db = await DatabaseHelper.instance.database;
+      final items = await db.query('pending_actions', orderBy: 'id ASC');
+      if (items.isEmpty) return 0;
+      if (_isProcessing || !await ApiService.instance.hasToken()) {
+        return items.length;
+      }
+      _isProcessing = true;
+      try {
+        ApiService.instance.resetReachabilityCache();
+        if (await ApiService.instance.isServerReachable()) {
+          for (final item in items) {
+            if (await _sendToServer(item)) {
+              await db.delete('pending_actions',
+                  where: 'id = ?', whereArgs: [item['id']]);
+            } else if (!await ApiService.instance.isServerReachable()) {
+              break; // Mất mạng giữa chừng: các mục sau chắc chắn cũng lỗi.
+            }
+          }
+        }
+      } finally {
+        _isProcessing = false;
+      }
+      return (await db.query('pending_actions', columns: ['id'])).length;
+    } finally {
+      _flushRequested = false;
     }
   }
 

@@ -12,10 +12,31 @@ import '../services/api_config.dart';
 import '../services/sync_service.dart';
 import '../services/sync_queue.dart';
 import '../services/session_events.dart';
+import '../services/local_data.dart';
+import '../utils/notification_helper.dart';
+
+/// Kết quả đăng xuất: [done] = false nghĩa là còn dữ liệu sẽ mất nếu xoá máy.
+class LogoutResult {
+  const LogoutResult.done()
+      : done = true,
+        unsynced = 0,
+        localOnly = false;
+  const LogoutResult.blocked({this.unsynced = 0, this.localOnly = false})
+      : done = false;
+
+  final bool done;
+  final int unsynced;
+
+  /// Dữ liệu chỉ có trên máy này, chưa gắn với tài khoản đám mây nào.
+  final bool localOnly;
+}
 
 class StorageStageProxy extends ChangeNotifier {
   static const int _kdfIterations = 10000;
   static const int _maxPinAttempts = 5;
+
+  /// [loginUser] trả về mã này khi người dùng tự bấm Huỷ.
+  static const String loginCancelled = 'LOGIN_CANCELLED';
   static const int _pinLockoutSeconds = 60;
 
   bool _isLogin = false;
@@ -38,6 +59,7 @@ class StorageStageProxy extends ChangeNotifier {
       if (userStr != null) {
         _currentUser = jsonDecode(userStr);
       }
+      await LocalData.instance.migrateOwner();
       if (!_initCompleter.isCompleted) {
         _initCompleter.complete();
       }
@@ -163,14 +185,8 @@ class StorageStageProxy extends ChangeNotifier {
     if (!cloudDown) {
       _isOnline = true;
       if (result['success'] == true) {
+        // Chưa ghi phiên ở đây: loginUser ngay sau đó mới quyết định có vào app không.
         final user = result['user'];
-        await _saveUserLocally(
-          id: user['id'].toString(),
-          username: user['username'].toString(),
-          email: user['email'].toString(),
-          displayName: (user['displayName'] ?? displayName).toString(),
-        );
-
         final hashed = await _hashSecretAsync(password);
         final db = await DatabaseHelper.instance.database;
         try {
@@ -182,7 +198,8 @@ class StorageStageProxy extends ChangeNotifier {
           });
         } catch (_) {}
 
-        unawaited(ApiService.instance.post(ApiConfig.groupsInit, {}));
+        // Phải xong trước khi đăng nhập tải dữ liệu, nếu không sẽ tải về nhóm rỗng.
+        await ApiService.instance.post(ApiConfig.groupsInit, {});
         return null;
       } else {
         return result['error']?.toString();
@@ -275,19 +292,91 @@ class StorageStageProxy extends ChangeNotifier {
   }
 
   /// Huỷ một lần đăng nhập dở dang, không đụng tới dữ liệu trên máy.
-  Future<void> _abandonLogin() async {
-    await ApiService.instance.clearToken();
-    _currentUser = null;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('user');
-    isLogin = false;
+  Future<void> _abandonLogin() => ApiService.instance.clearToken();
+
+  /// SQLite đang là bản sao của một tài khoản cloud khác với người đăng nhập.
+  Future<bool> _deviceHeldByOther(String id, String username) async {
+    final owner = await LocalData.instance.owner();
+    if (owner == null || owner == id || _currentUser?['username'] == username) {
+      return false;
+    }
+    return (await LocalData.instance.summary(forUserId: id)).hasData;
+  }
+
+  static const String _heldByOtherMessage =
+      'Máy đang giữ dữ liệu của tài khoản khác. Hãy đăng xuất tài khoản đó trước.';
+
+  /// Đưa dữ liệu cloud của [userId] vào SQLite, xử lý dữ liệu đang có trên máy.
+  /// Trả về null nếu xong, ngược lại là lý do không thể vào app.
+  Future<String?> _adoptCloudData(
+      String userId, LocalDataPrompt? onLocalData) async {
+    const downloadFailed =
+        'Đăng nhập đúng nhưng chưa tải được dữ liệu từ máy chủ. '
+        'Vui lòng kiểm tra mạng rồi thử lại.';
+
+    // Cùng tài khoản đăng nhập lại (phiên hết hạn): máy đã có đủ dữ liệu, chỉ
+    // tải mới khi mọi thay đổi trên máy đã lên cloud để không mất gì.
+    if (await LocalData.instance.owner() == userId) {
+      if (await SyncQueue.instance.flushNow() == 0) {
+        await SyncService.instance.downloadAllData();
+      }
+      return null;
+    }
+
+    final summary = await LocalData.instance.summary(forUserId: userId);
+    var choice = LocalDataChoice.discard;
+    final nothingToLose = !summary.hasData ||
+        (summary.ownedByOtherAccount && summary.unsynced == 0);
+    if (!nothingToLose) {
+      choice = onLocalData != null
+          ? await onLocalData(summary)
+          : summary.ownedByOtherAccount
+              ? LocalDataChoice.cancel
+              : LocalDataChoice.merge;
+    }
+    if (choice == LocalDataChoice.cancel) return loginCancelled;
+
+    final snapshot =
+        choice == LocalDataChoice.merge && !summary.ownedByOtherAccount
+            ? await LocalData.instance.capture()
+            : null;
+    // Phải có đủ dữ liệu cloud mới được vào app: nếu vào với DB rỗng, app sẽ
+    // tạo "Ví chính" 0đ rồi đồng bộ đè lên ví thật của người dùng.
+    final download = await SyncService.instance.downloadAllData(
+      afterImport: (txn) async {
+        await txn.delete('pending_actions');
+        if (snapshot != null) {
+          await snapshot.mergeInto(txn);
+        } else {
+          await txn.delete('app_notifications');
+        }
+      },
+    );
+    if (download['success'] != true) return downloadFailed;
+    await LocalData.instance.setOwner(userId);
+    return null;
   }
 
   /// Đăng nhập: Gọi thẳng API, tự động fallback SQLite ngay cả khi mất mạng LẪN khi Server Cloud lỗi 5xx
+  ///
+  /// [onLocalData] hỏi người dùng khi máy đang có dữ liệu chưa thuộc tài khoản
+  /// này; bỏ trống thì mặc định gộp để không mất dữ liệu.
   Future<String?> loginUser({
     required String username,
     required String password,
+    LocalDataPrompt? onLocalData,
   }) async {
+    SyncQueue.instance.paused = true;
+    try {
+      return await _loginUser(username, password, onLocalData);
+    } finally {
+      SyncQueue.instance.paused = false;
+      unawaited(SyncQueue.instance.processQueue());
+    }
+  }
+
+  Future<String?> _loginUser(
+      String username, String password, LocalDataPrompt? onLocalData) async {
     final db = await DatabaseHelper.instance.database;
     final result = await ApiService.instance.login(
       username: username,
@@ -300,16 +389,14 @@ class StorageStageProxy extends ChangeNotifier {
     if (!cloudDown) {
       _isOnline = true;
       if (result['success'] == true) {
-        // Phải có đủ dữ liệu cloud mới được vào app: nếu vào với DB rỗng, app sẽ
-        // tạo "Ví chính" 0đ rồi đồng bộ đè lên ví thật của người dùng.
-        final download = await SyncService.instance.downloadAllData();
-        if (download['success'] != true) {
+        final user = result['user'];
+        final blocked =
+            await _adoptCloudData(user['id'].toString(), onLocalData);
+        if (blocked != null) {
           await _abandonLogin();
-          return 'Đăng nhập đúng nhưng chưa tải được dữ liệu từ máy chủ. '
-              'Vui lòng kiểm tra mạng rồi thử lại.';
+          return blocked;
         }
 
-        final user = result['user'];
         await _saveUserLocally(
           id: user['id'].toString(),
           username: user['username'].toString(),
@@ -352,6 +439,10 @@ class StorageStageProxy extends ChangeNotifier {
         final storedPass = localUser['password']?.toString() ?? '';
         if (await _verifySecretAsync(password, storedPass)) {
           final localUsername = localUser['username'].toString();
+          if (await _deviceHeldByOther(
+              localUser['id'].toString(), localUsername)) {
+            return _heldByOtherMessage;
+          }
           final localEmail = localUser['email'].toString();
           final displayName = await getInfoUserAsync("displayName_$localUsername") ?? localUsername;
 
@@ -369,7 +460,12 @@ class StorageStageProxy extends ChangeNotifier {
               email: serverUser['email'].toString(),
               displayName: (serverUser['displayName'] ?? displayName).toString(),
             );
-            unawaited(SyncService.instance.uploadAllData());
+            // Tài khoản cloud vừa tạo còn trống nên đưa toàn bộ dữ liệu máy lên.
+            await LocalData.instance.setOwner(serverUser['id'].toString());
+            final upload = await SyncService.instance.uploadAllData();
+            if (upload['success'] == true) {
+              await db.delete('pending_actions');
+            }
             final prefs = await SharedPreferences.getInstance();
             await prefs.remove("unsynced_account_$localUsername");
           } else {
@@ -420,6 +516,11 @@ class StorageStageProxy extends ChangeNotifier {
         return 'CLOUD_DB_DOWN';
       }
       return "Sai tên đăng nhập hoặc mật khẩu (hoặc chưa đăng ký trên thiết bị này khi Offline)";
+    }
+
+    if (await _deviceHeldByOther(
+        matchedUser['id'].toString(), matchedUser['username'].toString())) {
+      return _heldByOtherMessage;
     }
 
     final displayName =
@@ -541,6 +642,11 @@ class StorageStageProxy extends ChangeNotifier {
       }
 
       await prefs.remove("displayName_$oldUsername");
+
+      if (prefs.getString("unsynced_account_$oldUsername") != null) {
+        await prefs.setString("unsynced_account_$newUsername", "1");
+        await prefs.remove("unsynced_account_$oldUsername");
+      }
     }
 
     await saveInfoUser("displayName_$newUsername", newName);
@@ -643,11 +749,22 @@ class StorageStageProxy extends ChangeNotifier {
     return _currentUser;
   }
 
-  Future<void> logoutUser() async {
-    final isOnline = await ApiService.instance.isServerReachable();
-    if (isOnline && await ApiService.instance.hasToken()) {
-      await SyncQueue.instance.processQueue();
-      await SyncService.instance.uploadAllData();
+  /// Đăng xuất và xoá dữ liệu trên máy.
+  ///
+  /// Nếu còn dữ liệu chưa có trên cloud thì KHÔNG xoá gì và trả về
+  /// [LogoutResult.blocked]; chỉ [force] (người dùng đã xác nhận) mới bỏ qua.
+  Future<LogoutResult> logoutUser({bool force = false}) async {
+    if (!force) {
+      if (await LocalData.instance.owner() != null) {
+        final unsynced = await SyncQueue.instance.flushNow();
+        if (unsynced > 0) return LogoutResult.blocked(unsynced: unsynced);
+      } else if ((await LocalData.instance.summary()).hasData) {
+        return const LogoutResult.blocked(localOnly: true);
+      }
+    }
+
+    if (await ApiService.instance.hasToken() &&
+        await ApiService.instance.isServerReachable()) {
       try {
         final prefs = await SharedPreferences.getInstance();
         final refreshToken = prefs.getString('refresh_token');
@@ -666,8 +783,12 @@ class StorageStageProxy extends ChangeNotifier {
     await prefs.remove('user');
 
     await DatabaseHelper.instance.clearUserData();
+    await LocalData.instance.setOwner(null);
     SessionEvents.instance.notifyClosed();
+    // Lịch nhắc của người trước không được hiện cho người đăng nhập sau.
+    await NotificationHelper.instance.cancelAll();
     notifyListeners();
+    return const LogoutResult.done();
   }
 
   Future<void> checkOnlineStatus() async {

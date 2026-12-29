@@ -8,6 +8,7 @@ import 'package:onemorecoin/utils/ai_persona_provider.dart';
 import 'package:onemorecoin/utils/app_localizations.dart';
 import 'package:onemorecoin/utils/theme_provider.dart';
 import 'package:onemorecoin/widgets/AiMascotWidget.dart';
+import 'package:onemorecoin/widgets/session_dialogs.dart';
 import 'package:provider/provider.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -66,11 +67,13 @@ class _LoginScreenState extends State<LoginScreen> {
     final error = await storageStage.loginUser(
       username: _usernameController.text.trim(),
       password: _passwordController.text,
+      onLocalData: (summary) => askLocalDataChoice(context, summary),
     );
 
     if (!mounted) return;
     setState(() => _isSubmitting = false);
 
+    if (error == StorageStageProxy.loginCancelled) return;
     if (error == null) {
       _navigateAfterAuth(storageStage);
     } else if (error == 'CLOUD_DB_DOWN') {

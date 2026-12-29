@@ -5,6 +5,7 @@ import 'package:onemorecoin/utils/ai_persona_provider.dart';
 import 'package:onemorecoin/utils/app_localizations.dart';
 import 'package:onemorecoin/utils/theme_provider.dart';
 import 'package:onemorecoin/widgets/AiMascotWidget.dart';
+import 'package:onemorecoin/widgets/session_dialogs.dart';
 import 'package:provider/provider.dart';
 
 class RegisterScreen extends StatefulWidget {
@@ -78,6 +79,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final loginErr = await storageStage.loginUser(
       username: username,
       password: password,
+      onLocalData: (summary) => askLocalDataChoice(context, summary),
     );
     if (!mounted) return;
     setState(() => _isSubmitting = false);

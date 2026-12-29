@@ -47,7 +47,11 @@ class SyncService {
   /// Download toàn bộ dữ liệu từ Server về SQLite local
   /// Bọc toàn bộ trong SQLite Transaction để đảm bảo tính nguyên tử (Atomic):
   /// Nếu có bất kỳ lỗi nào xảy ra, SQLite tự động rollback để không làm mất dữ liệu local.
-  Future<Map<String, dynamic>> downloadAllData() async {
+  ///
+  /// [afterImport] chạy trong cùng giao dịch, ngay sau khi nhập xong dữ liệu cloud.
+  Future<Map<String, dynamic>> downloadAllData({
+    Future<void> Function(Transaction txn)? afterImport,
+  }) async {
     try {
       final result = await ApiService.instance.syncDownload();
 
@@ -232,6 +236,8 @@ class SyncService {
             );
           }
         }
+
+        await afterImport?.call(txn);
       });
 
       return {'success': true, 'message': 'Đồng bộ dữ liệu thành công'};

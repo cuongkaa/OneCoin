@@ -9,6 +9,7 @@ import 'package:onemorecoin/utils/ai_persona_provider.dart';
 import 'package:onemorecoin/widgets/AiMascotWidget.dart';
 import 'package:onemorecoin/widgets/AppUpdateDialog.dart';
 import 'package:onemorecoin/widgets/PinDialog.dart';
+import 'package:onemorecoin/widgets/session_dialogs.dart';
 import 'package:provider/provider.dart';
 
 import '../Objects/AlertDiaLogItem.dart';
@@ -626,7 +627,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _signOut(BuildContext context) async {
     final navigator = Navigator.of(context, rootNavigator: true);
     // Phải chờ xoá xong dữ liệu người này rồi mới cho người khác đăng nhập.
-    await context.read<StorageStageProxy>().logoutUser();
+    final session = context.read<StorageStageProxy>();
+    if (!await confirmAndLogout(context, session)) return;
     navigator.pushNamedAndRemoveUntil('/login', (_) => false);
   }
 
